@@ -2969,6 +2969,33 @@ struct CommandPaletteFeatureTests {
     #expect(items.first?.kind == .branchSelect(repository.id, branch: "cjw-feature"))
   }
 
+  @Test func branchSearchItems_subtitleNamesWorktreeAndTaskOnBranch() {
+    let rootPath = "/tmp/repo-branches"
+    let main = makeWorktree(id: rootPath, name: "Repo", repoRoot: rootPath)
+    let feature = makeWorktree(id: "\(rootPath)-wt/feature", name: "feature", repoRoot: rootPath)
+    let repository = makeRepository(rootPath: rootPath, name: "Repo", worktrees: [main, feature])
+    var state = RepositoriesFeature.State(reconciledRepositories: [repository])
+    state.sidebarItems[id: main.id]?.branchName = "main"
+    state.sidebarItems[id: feature.id]?.branchName = "cjw-feature"
+    state.selection = .worktree(feature.id)
+    let layoutID = LayoutID(task: UUID())
+    state.sessionItems = [
+      SessionSidebarItemFeature.State(
+        id: .task(layoutID), title: "Fix palette", cwd: feature.workingDirectory.path(percentEncoded: false),
+        createdAt: .distantPast,
+        location: SessionLocation(
+          layoutID: layoutID, directoryID: feature.id, tabID: TabID(), surfaceID: UUID()))
+    ]
+
+    let items = CommandPaletteFeature.branchSearchItems(
+      from: state,
+      branchesByRepository: [repository.id: ["cjw-feature", "main", "unchecked"]]
+    )
+
+    #expect(items.map(\.subtitle) == ["Repo \u{B7} feature \u{B7} Fix palette", "Repo", "Repo"])
+    #expect(items.map(\.isCurrentWorktree) == [true, false, false])
+  }
+
   @Test func branchesLoadedStoresBranches() async {
     let store = TestStore(initialState: CommandPaletteFeature.State()) {
       CommandPaletteFeature()

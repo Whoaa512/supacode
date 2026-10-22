@@ -1093,8 +1093,9 @@ struct CommandPaletteFeature {
   }
 
   /// Branch-search rows: every local branch of every git repository, titled by
-  /// branch name with the repo name as subtitle so the fuzzy scorer can hit
-  /// either. Current-branch rows are flagged like the switcher's current
+  /// branch name with `repo · worktree · task` as subtitle, so the row answers
+  /// "where is this branch's session" before Enter and the fuzzy scorer can
+  /// hit any part. Current-branch rows are flagged like the switcher's current
   /// worktree so Enter with an empty query never lands on a no-op.
   static func branchSearchItems(
     from repositories: RepositoriesFeature.State,
@@ -1108,14 +1109,21 @@ struct CommandPaletteFeature {
         custom: section?.title,
         fallback: repository.name
       )
-      let mainWorktree = repository.worktrees.first(where: repositories.isMainWorktree)
-      let currentBranch = mainWorktree.flatMap { repositories.sidebarItems[id: $0.id]?.branchName }
+      let currentBranch = repositories.selectedWorktreeID.flatMap { selected in
+        repository.worktrees[id: selected].flatMap { repositories.sidebarItems[id: $0.id]?.branchName }
+      }
       for branch in branches {
+        var subtitle = [repositoryName]
+        let checkedOut = repository.worktrees.first { repositories.sidebarItems[id: $0.id]?.branchName == branch }
+        if let worktree = checkedOut {
+          if worktree.name != repository.name { subtitle.append(worktree.name) }
+          if let task = repositories.shownTaskTitle(forWorktree: worktree.id) { subtitle.append(task) }
+        }
         items.append(
           CommandPaletteItem(
             id: "branch.\(repository.id).\(branch)",
             title: branch,
-            subtitle: repositoryName,
+            subtitle: subtitle.joined(separator: " · "),
             kind: .branchSelect(repository.id, branch: branch),
             isCurrentWorktree: branch == currentBranch,
             worktreeStyle: .init(
