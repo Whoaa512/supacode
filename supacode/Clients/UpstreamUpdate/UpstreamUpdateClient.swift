@@ -32,7 +32,8 @@ extension UpstreamUpdateClient: DependencyKey {
       guard fetchResult != nil else { return nil }
 
       let remoteBranch = "\(remoteName)/main"
-      let rangeArg = "\(localBranch)..\(remoteBranch)"
+      let base = Self.latestReviewedTag(gitDir: gitDir) ?? localBranch
+      let rangeArg = "\(base)..\(remoteBranch)"
       guard
         let countOutput = try? await ShellProcess.run(
           env,
@@ -74,6 +75,21 @@ extension UpstreamUpdateClient: DependencyKey {
       )
     }
   )
+
+  /// Cherry-picks never move the merge-base with upstream, so `branch..upstream/main`
+  /// is stuck at the fork point. `upstream-reviewed/<date>` tags (see
+  /// .pi/skills/upstream-ports.md) mark where the last port review stopped.
+  private static func latestReviewedTag(gitDir: String) -> String? {
+    let env = URL(fileURLWithPath: "/usr/bin/env")
+    guard
+      let output = try? ShellProcess.run(
+        env,
+        ["git", "-C", gitDir, "tag", "-l", "upstream-reviewed/*", "--sort=-refname"],
+      )
+    else { return nil }
+    let first = output.stdout.split(separator: "\n").first.map(String.init)
+    return first?.isEmpty == false ? first : nil
+  }
 
   static let testValue = UpstreamUpdateClient(
     checkForUpdates: { _, _, _ in nil }
