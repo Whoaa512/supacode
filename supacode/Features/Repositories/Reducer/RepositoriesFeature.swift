@@ -4140,11 +4140,9 @@ struct RepositoriesFeature {
         }
         return .merge(effects)
 
-      case .selectBranch(let repositoryID, _):
-        guard let repository = state.repositories[id: repositoryID],
-          let mainWorktree = repository.worktrees.first(where: state.isMainWorktree)
-        else { return .none }
-        return .send(.selectWorktree(mainWorktree.id, focusTerminal: true))
+      case .selectBranch(let repositoryID, let branch):
+        guard let worktree = state.worktree(onBranch: branch, in: repositoryID) else { return .none }
+        return .send(.selectWorktree(worktree.id, focusTerminal: true))
 
       case .selectWorktreeAtHotkeySlot(let index):
         // Snapshot-driven menu items capture only the slot index, so the
@@ -6107,6 +6105,24 @@ extension RepositoriesFeature.State {
       return removingRepositoryIDs[repository.id] == nil
     }
     return false
+  }
+
+  /// Where a branch lives: the worktree of the repository checked out on it,
+  /// else the main worktree (a branch nobody has checked out is still reachable
+  /// from the repository). Nil when the repository is gone.
+  func worktree(onBranch branch: String, in repositoryID: Repository.ID) -> Worktree? {
+    guard let repository = repositories[id: repositoryID] else { return nil }
+    let checkedOut = repository.worktrees.first { sidebarItems[id: $0.id]?.branchName == branch }
+    return checkedOut ?? repository.worktrees.first(where: isMainWorktree)
+  }
+
+  /// The task a worktree shows in the sessions sidebar, for naming where a
+  /// branch's session is: the live task on the directory, most recent first.
+  func shownTaskTitle(forWorktree worktreeID: Worktree.ID) -> String? {
+    sessionItems
+      .filter { $0.location?.directoryID == worktreeID && $0.lifecycle == .active }
+      .max { $0.createdAt < $1.createdAt }?
+      .title
   }
 
   func worktree(for id: Worktree.ID?) -> Worktree? {

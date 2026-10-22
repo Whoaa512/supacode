@@ -9256,7 +9256,28 @@ struct RepositoriesFeatureTests {
     #expect(state.selection == .archivedWorktrees)
   }
 
-  @Test func selectBranchFocusesMainWorktree() async {
+  @Test func selectBranchFocusesWorktreeCheckedOutOnBranch() async {
+    let main = makeWorktree(id: "/tmp/repo", name: "repo")
+    let feature = makeWorktree(id: "/tmp/repo-wt/feature", name: "feature")
+    let repository = makeRepository(id: "/tmp/repo", worktrees: [main, feature])
+    var state = RepositoriesFeature.State(reconciledRepositories: [repository])
+    state.sidebarItems[id: feature.id]?.branchName = "cjw-feature"
+    let store = TestStore(initialState: state) {
+      RepositoriesFeature()
+    } withDependencies: {
+      $0.sidebarStructureAutoRecompute = false
+    }
+    store.exhaustivity = .off
+
+    await store.send(.selectBranch(repository.id, branch: "cjw-feature"))
+    await store.receive(\.selectWorktree) {
+      $0.selection = .worktree(feature.id)
+    }
+    await store.skipReceivedActions(strict: false)
+    await store.skipInFlightEffects(strict: false)
+  }
+
+  @Test func selectBranchFallsBackToMainWorktreeWhenNotCheckedOut() async {
     let main = makeWorktree(id: "/tmp/repo", name: "repo")
     let feature = makeWorktree(id: "/tmp/repo-wt/feature", name: "feature")
     let repository = makeRepository(id: "/tmp/repo", worktrees: [main, feature])
