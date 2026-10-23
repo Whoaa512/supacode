@@ -14,7 +14,7 @@ nonisolated struct LayoutChangeObserver: Sendable {
   var sessionsChanged: @MainActor @Sendable (LayoutID) -> Void = { _ in }
 }
 
-extension LayoutChangeObserver: DependencyKey {
+nonisolated extension LayoutChangeObserver: DependencyKey {
   static let liveValue = LayoutChangeObserver(layoutChanged: { _ in })
   static let testValue = liveValue
 }

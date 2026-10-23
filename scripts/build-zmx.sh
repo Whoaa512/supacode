@@ -5,7 +5,7 @@ script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 script_path="${script_dir}/$(basename "${BASH_SOURCE[0]}")"
 srcroot="${SRCROOT:-$(cd "${script_dir}/.." && pwd)}"
 
-# Pin a Zig-linkable Xcode for `zig build`'s SDK lookups (see select-developer-dir.sh).
+# Pin an Xcode for `zig build`'s SDK lookups (see select-developer-dir.sh).
 # Always delegate so an inherited DEVELOPER_DIR is validated, not trusted blindly.
 # Plain assignment, separate export, so a selector failure aborts under set -e.
 DEVELOPER_DIR="$("${script_dir}/select-developer-dir.sh")"
@@ -19,7 +19,8 @@ zmx_global_cache_dir="${zmx_build_root}/.zig-global-cache"
 zmx_fingerprint_path="${zmx_build_root}/fingerprint"
 zmx_binary_path="${zmx_build_root}/bin/zmx"
 # Out-of-tree patches applied to the pinned zmx submodule at build time.
-# The submodule pointer stays on the fork's SHA; we never commit into it.
+# The submodule pointer stays on upstream; we never fork or commit into it.
+# Patches apply in lexical order and may stack on one another.
 zmx_patches_dir="${srcroot}/patches/zmx"
 
 # Mirror Xcode's ARCHS_STANDARD for macOS (arm64, x86_64); resync if Configurations/Project.xcconfig pins ARCHS.
@@ -50,6 +51,21 @@ print_fingerprint() {
 
 ensure_zmx_checkout() {
   if [ -f "${zmx_dir}/build.zig" ]; then
+    # Best effort, never fatal: move an old clone's remote to .gitmodules, and
+    # flag a checkout off the staged pin, which the patches do not target.
+    [ -e "${zmx_dir}/.git" ] || return 0
+    local expected_url configured_url pinned current
+    expected_url="$(git -C "${repo_root}" config -f .gitmodules "submodule.${zmx_submodule_path}.url" || true)"
+    configured_url="$(git -C "${repo_root}" config "submodule.${zmx_submodule_path}.url" || true)"
+    if [ -n "${expected_url}" ] && [ "${configured_url}" != "${expected_url}" ]; then
+      git -C "${repo_root}" submodule sync --quiet -- "${zmx_submodule_path}" || true
+    fi
+    pinned="$(git -C "${repo_root}" ls-files --stage -- "${zmx_submodule_path}" | awk '$3 == 0 {print $2}' || true)"
+    current="$(git -C "${zmx_dir}" rev-parse HEAD 2>/dev/null || true)"
+    if [ -n "${pinned}" ] && [ -n "${current}" ] && [ "${current}" != "${pinned}" ]; then
+      echo "warning: ${zmx_submodule_path} is at ${current}, but the repo pins ${pinned}." >&2
+      echo "         Run: git submodule update --init --recursive -- ${zmx_submodule_path}" >&2
+    fi
     return
   fi
 
@@ -110,8 +126,11 @@ apply_zmx_patches() {
 
 revert_zmx_patches() {
   [ -d "${zmx_patches_dir}" ] || return 0
-  local patch
-  for patch in "${zmx_patches_dir}"/*.patch; do
+  local patch index
+  # Unwind newest first, since stacked patches only reverse in that order.
+  local patches=("${zmx_patches_dir}"/*.patch)
+  for ((index = ${#patches[@]} - 1; index >= 0; index--)); do
+    patch="${patches[index]}"
     [ -e "${patch}" ] || continue
     # Prefer a clean reverse-apply; fall back to resetting just the patched files.
     # The fallback also guards against `set -e` aborting the trap mid-revert if the
@@ -163,73 +182,15 @@ if [ -f "${zmx_fingerprint_path}" ] &&
   exit 0
 fi
 
+rm -f "${zmx_fingerprint_path}"
 cd "${zmx_dir}"
-
-# Xcode 26.4+ local-build workaround (zig#31272 / zig#31658): zig 0.15.2 can't
-# link the 26.4+ macOS SDK (undefined libSystem symbols in the build runner).
-# When the active SDK is too new, point zig's SDK lookups at a concrete <= 26.3
-# SDK so the build runner + both slices link. Unlike build-ghostty.sh (which uses
-# the arm64-only stub overlay for its single native slice), zmx builds a universal
-# binary, so we reuse a full <= 26.3 SDK (which ships both arches). We can't rely
-# on DEVELOPER_DIR=CommandLineTools: its default MacOSX.sdk symlink now tracks the
-# newest installed SDK (26.5), so we resolve an explicit older SDK path and shim
-# zig's internal `xcrun --show-sdk-path` at it (SDKROOT alone is ignored by zig).
-# The ghostty package dep would otherwise also build its iOS xcframework slice
-# (no iOS SDK under CLT); patches/zmx-emit-lib-vt.patch makes zmx request
-# emit-lib-vt + emit-xcframework=false so only the native libghostty-vt is built.
-
-# Newest installed macOS SDK whose version is <= 26.3 (zig-linkable), or empty.
-find_linkable_macos_sdk() {
-  local dir sdk ver best="" best_ver=""
-  local sdk_dirs=(
-    /Library/Developer/CommandLineTools/SDKs
-    "$(/usr/bin/xcode-select -p 2>/dev/null)/Platforms/MacOSX.platform/Developer/SDKs"
-  )
-  for dir in "${sdk_dirs[@]}"; do
-    [ -d "${dir}" ] || continue
-    for sdk in "${dir}"/MacOSX*.sdk; do
-      [ -d "${sdk}" ] || continue
-      ver="$(/usr/bin/plutil -extract Version raw "${sdk}/SDKSettings.plist" 2>/dev/null || true)"
-      [ -n "${ver}" ] || continue
-      [ "$(printf '%s\n26.3\n' "${ver}" | sort -V | tail -1)" = "26.3" ] || continue
-      if [ -z "${best_ver}" ] ||
-        [ "$(printf '%s\n%s\n' "${best_ver}" "${ver}" | sort -V | tail -1)" = "${ver}" ]; then
-        best="${sdk}"
-        best_ver="${ver}"
-      fi
-    done
-  done
-  printf '%s' "${best}"
-}
-
-zig_env=()
-active_sdk_ver="$(xcrun --show-sdk-version 2>/dev/null || true)"
-if [ -n "${active_sdk_ver}" ] &&
-  [ "$(printf '%s\n26.3\n' "${active_sdk_ver}" | sort -V | tail -1)" != "26.3" ]; then
-  linkable_sdk="$(find_linkable_macos_sdk)"
-  if [ -z "${linkable_sdk}" ]; then
-    echo "error: active macOS SDK ${active_sdk_ver} is too new for zig 0.15.2 and no <= 26.3 SDK was found." >&2
-    echo "       Install an older SDK (Xcode 26.3, or a MacOSX15.x SDK under CommandLineTools) so zmx can link." >&2
-    exit 1
-  fi
-  shim_dir="${zmx_build_root}/sdk-shim"
-  mkdir -p "${shim_dir}"
-  cat > "${shim_dir}/xcrun" <<SHIM
-#!/bin/bash
-if [ "\$1" = "--sdk" ] && [ "\$2" = "macosx" ] && [ "\$3" = "--show-sdk-path" ]; then echo "${linkable_sdk}"; exit 0; fi
-if [ "\$1" = "--show-sdk-path" ]; then echo "${linkable_sdk}"; exit 0; fi
-exec /usr/bin/xcrun "\$@"
-SHIM
-  chmod +x "${shim_dir}/xcrun"
-  zig_env=(env "PATH=${shim_dir}:${PATH}" "SDKROOT=${linkable_sdk}")
-fi
 
 slice_paths=()
 for target in "${zmx_targets[@]}"; do
   slice_prefix="${zmx_build_root}/slices/${target}"
   slice_cache="${slice_prefix}/.zig-cache"
   slice_binary="${slice_prefix}/bin/zmx"
-  "${zig_env[@]}" mise exec -- zig build \
+  mise exec -- zig build \
     -Doptimize=ReleaseSafe \
     -Dtarget="${target}" \
     --prefix "${slice_prefix}" \
@@ -246,9 +207,12 @@ mkdir -p "$(dirname "${zmx_binary_path}")"
 lipo -create "${slice_paths[@]}" -output "${zmx_binary_path}"
 
 # Defense in depth: -verify_arch fails closed on a partial / thin lipo output, but exits silently.
-if ! lipo "${zmx_binary_path}" -verify_arch x86_64 arm64; then
-  echo "error: zmx universal binary at ${zmx_binary_path} is missing x86_64 or arm64 slice" >&2
-  exit 1
-fi
+# One arch per call: Xcode 27's lipo rejects several.
+for arch in x86_64 arm64; do
+  if ! lipo "${zmx_binary_path}" -verify_arch "${arch}"; then
+    echo "error: zmx universal binary at ${zmx_binary_path} is missing the ${arch} slice" >&2
+    exit 1
+  fi
+done
 
 printf '%s\n' "${fingerprint}" > "${zmx_fingerprint_path}"

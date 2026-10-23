@@ -6,7 +6,7 @@ script_path="${script_dir}/$(basename "${BASH_SOURCE[0]}")"
 srcroot="${SRCROOT:-$(cd "${script_dir}/.." && pwd)}"
 repo_root="${srcroot}"
 
-# Pin a Zig-linkable Xcode for `zig build`'s SDK lookups (see select-developer-dir.sh).
+# Pin an Xcode for `zig build`'s SDK lookups (see select-developer-dir.sh).
 # Always delegate so an inherited DEVELOPER_DIR is validated, not trusted blindly.
 # Plain assignment, separate export, so a selector failure aborts under set -e.
 DEVELOPER_DIR="$("${script_dir}/select-developer-dir.sh")"
@@ -41,8 +41,6 @@ print_fingerprint() {
         basename "${patch}"
         shasum -a 256 "${patch}" | awk '{print $1}'
       done | shasum -a 256
-      shasum -a 256 "${script_dir}/sdk-overlay.sh" | awk '{print $1}'
-      find "${script_dir}/sdk-stubs" -type f -exec shasum -a 256 {} + 2>/dev/null | shasum -a 256 | awk '{print $1}'
     } | shasum -a 256 | awk '{print $1}'
   )
 }
@@ -61,6 +59,21 @@ EOF
 
 ensure_ghostty_checkout() {
   if [ -f "${ghostty_dir}/build.zig" ]; then
+    # Best effort, never fatal: move an old clone's remote to .gitmodules, and
+    # flag a checkout off the staged pin, which the patches do not target.
+    [ -e "${ghostty_dir}/.git" ] || return 0
+    local expected_url configured_url pinned current
+    expected_url="$(git -C "${repo_root}" config -f .gitmodules "submodule.${ghostty_submodule_path}.url" || true)"
+    configured_url="$(git -C "${repo_root}" config "submodule.${ghostty_submodule_path}.url" || true)"
+    if [ -n "${expected_url}" ] && [ "${configured_url}" != "${expected_url}" ]; then
+      git -C "${repo_root}" submodule sync --quiet -- "${ghostty_submodule_path}" || true
+    fi
+    pinned="$(git -C "${repo_root}" ls-files --stage -- "${ghostty_submodule_path}" | awk '$3 == 0 {print $2}' || true)"
+    current="$(git -C "${ghostty_dir}" rev-parse HEAD 2>/dev/null || true)"
+    if [ -n "${pinned}" ] && [ -n "${current}" ] && [ "${current}" != "${pinned}" ]; then
+      echo "warning: ${ghostty_submodule_path} is at ${current}, but the repo pins ${pinned}." >&2
+      echo "         Run: git submodule update --init --recursive -- ${ghostty_submodule_path}" >&2
+    fi
     return
   fi
 
@@ -186,32 +199,9 @@ if [ -f "${ghostty_fingerprint_path}" ] &&
   exit 0
 fi
 
+rm -f "${ghostty_fingerprint_path}"
 cd "${ghostty_dir}"
-# Xcode 26.4+ local-build workaround (zig#31272): zig 0.15.2 can't resolve arm64
-# libc symbols for a native host target against the 26.4+ macOS SDK, whose libSystem
-# tbds export only arm64e-macos. We build a hermetic overlay SDK (live 26.x headers +
-# vendored arm64-macos libSystem stubs, see scripts/sdk-overlay.sh) and shim zig's
-# `xcrun --sdk macosx --show-sdk-path` at it, then build only the native macOS slice
-# (patches/ghostty/ghostty-xcode-26.4.patch makes the .native target skip iOS). Metal and
-# xcframework steps call /usr/bin/xcrun by absolute path, so they keep the real SDK.
-# The shim dir also wraps libtool: Xcode 26's libtool drops archive members that
-# aren't 8-byte aligned, which would silently strip the embedded C API from the fat
-# lib, so the static-archive merge is routed through llvm-ar (zig ar) instead.
-# When the active SDK is <= 26.3 (CI, older Xcode) this is a no-op: normal universal
-# build, unshimmed PATH.
-shim_path_prefix=""
-xcframework_target_flag=""
-active_sdk_ver="$(xcrun --show-sdk-version 2>/dev/null || true)"
-if [ -n "${active_sdk_ver}" ] &&
-  [ "$(printf '%s\n26.3\n' "${active_sdk_ver}" | sort -V | tail -1)" != "26.3" ]; then
-  # shellcheck source=sdk-overlay.sh
-  source "${script_dir}/sdk-overlay.sh"
-  overlay_sdk="$(ghostty_make_sdk_overlay "$(xcrun --show-sdk-path)" "${script_dir}/sdk-stubs" "${ghostty_build_root}/sdk-overlay")"
-  shim_dir="$(ghostty_make_build_shims "${overlay_sdk}" "${ghostty_build_root}/sdk-shim")"
-  shim_path_prefix="${shim_dir}:"
-  xcframework_target_flag="-Dxcframework-target=native"
-fi
-PATH="${shim_path_prefix}${PATH}" mise exec -- zig build -Doptimize=ReleaseFast -Demit-xcframework=true ${xcframework_target_flag} -Dsentry=false --prefix "${ghostty_build_root}" --cache-dir "${ghostty_local_cache_dir}" --global-cache-dir "${ghostty_global_cache_dir}"
+mise exec -- zig build -Doptimize=ReleaseFast -Demit-xcframework=true -Demit-macos-app=false -Dsentry=false --prefix "${ghostty_build_root}" --cache-dir "${ghostty_local_cache_dir}" --global-cache-dir "${ghostty_global_cache_dir}"
 rsync -a --delete "${ghostty_dir}/macos/GhosttyKit.xcframework/" "${xcframework_path}/"
 prepare_xcframework
 printf '%s\n' "${fingerprint}" > "${ghostty_fingerprint_path}"

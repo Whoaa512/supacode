@@ -1,6 +1,6 @@
 import Foundation
 
-enum WorktreeRunStatus: Equatable {
+nonisolated enum WorktreeRunStatus: Equatable, Sendable {
   case idle
   case running
 }
