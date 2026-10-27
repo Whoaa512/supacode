@@ -1483,13 +1483,14 @@ struct TerminalsFeatureTests {
         == [.session(key("fork")), .session(key("two")), .session(key("new")), .session(key("one"))])
     reported.setValue([minted, minted])
 
-    // Nothing to place: an unlisted old session names no slot.
+    // An unlisted old session is still kept, after its replacement; a task
+    // with no known members is left to the stored list.
     await store.send(.sessionReplaced(minted, old: key("stranger"), new: key("other")))
     await store.send(.sessionReplaced(LayoutID(task: UUID()), old: key("one"), new: key("other")))
     await store.finish()
     #expect(store.state.members.count == 1)
-    #expect(store.state.members[minted]?.count == 4)
-    #expect(reported.value == [minted, minted])
+    #expect(store.state.members[minted]?.suffix(2) == [.session(key("other")), .session(key("stranger"))])
+    #expect(reported.value == [minted, minted, minted])
 
     // A removed task takes its queued changes with it.
     #expect(store.state.pendingMembership.count == 7)
