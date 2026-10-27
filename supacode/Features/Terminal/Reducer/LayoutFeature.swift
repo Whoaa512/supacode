@@ -204,6 +204,9 @@ struct LayoutFeature {
     /// Close every tab of every pane behind one confirmation, gated by the
     /// same confirm-close-tab mode.
     case closeAllTabsRequested
+    /// Close every tab of every pane without asking: the caller already
+    /// confirmed (a settle of a task that is not on screen).
+    case closeAllTabsConfirmed
     /// A content asked for a sibling tab in its pane, inheriting its config.
     case contentRequestedNewTab(content: ContentID)
     /// A content asked to split its pane; the new pane opens a fresh tab
@@ -240,7 +243,8 @@ struct LayoutFeature {
     case .newTab, .splitPane, .closeTab, .closePane, .selectTab, .renameTab, .focusPane,
       .moveTab, .moveTabToSplit, .moveTabToSpanningSplit, .enterWindowMode, .exitWindowMode,
       .equalizePanes, .toggleZoom, .hibernateTab, .wakeTab, .runtime(.killConfirmed),
-      .runtime(.titleCommitted), .contentRequestedClose, .closeAllTabsRequested, .contentRequestedNewTab,
+      .runtime(.titleCommitted), .contentRequestedClose, .closeAllTabsRequested, .closeAllTabsConfirmed,
+      .contentRequestedNewTab,
       .contentRequestedSplit, .contentRequestedFocus, .contentRequestedFocusSplit,
       .contentRequestedToggleZoom, .contentRequestedResize, .contentRequestedGotoTab,
       .contentRequestedMoveTab, .alert:
@@ -322,6 +326,10 @@ struct LayoutFeature {
         return reduceContentRequestedClose(&state, contentID: contentID, scope: scope)
       case .closeAllTabsRequested:
         return reduceCloseAllTabsRequested(&state)
+      case .closeAllTabsConfirmed:
+        state.alert = nil
+        state.alertPaneID = nil
+        return closeTabs(&state, tabIDs: state.layout.panes.flatMap(\.tabs).map(\.id))
       case .contentRequestedNewTab(let contentID):
         return reduceContentRequestedNewTab(&state, contentID: contentID)
       case .contentRequestedSplit(let contentID, let direction):

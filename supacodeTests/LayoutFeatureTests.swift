@@ -1799,6 +1799,24 @@ struct LayoutFeatureTests {
     #expect(harness.store.state.layout.isConsistent)
   }
 
+  @Test(.dependencies) func closeAllTabsConfirmedClosesEveryPaneWithoutAskingAndClearsAPendingAlert() async {
+    @Shared(.settingsFile) var settingsFile
+    $settingsFile.withLock { $0.global.confirmCloseTab = .always }
+    let harness = await makeHarness()
+    let sibling = await splitPane(harness, anchor: harness.paneID)
+    let all = [harness.tabID, sibling.tabID]
+    await harness.store.send(.closeAllTabsRequested) {
+      $0.alert = self.closeAllAlert(tabs: all, interrupts: false)
+    }
+    harness.store.exhaustivity = .off
+    await harness.store.send(.closeAllTabsConfirmed)
+    await harness.store.finish()
+    #expect(harness.store.state.layout.panes.isEmpty)
+    #expect(harness.store.state.alert == nil)
+    #expect(harness.store.state.alertPaneID == nil)
+    #expect(harness.store.state.layout.isConsistent)
+  }
+
   @Test(.dependencies) func confirmingCloseAllAfterATabWasAddedAsksAgainAndClosesNothing() async {
     @Shared(.settingsFile) var settingsFile
     $settingsFile.withLock { $0.global.confirmCloseTab = .always }
