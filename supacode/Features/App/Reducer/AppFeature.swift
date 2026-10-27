@@ -2166,6 +2166,9 @@ struct AppFeature {
       case .commandPalette(.delegate(.resumeMostRecentlySettledTask)):
         return .send(.resumeMostRecentlySettledTask)
 
+      case .commandPalette(.delegate(.undoSettle)):
+        return .send(.undoSettle)
+
       case .commandPalette(.delegate(.settleSelectedTask)):
         return .send(.settleSessionAndAdvance)
 

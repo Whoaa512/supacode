@@ -702,6 +702,7 @@ final class GhosttyRuntime {
   /// unbound unconditionally here, not just via the customizable `AppShortcuts`,
   /// so disabling or rebinding a Find shortcut can't leave Ghostty driving it.
   /// Escape is left bound so it still cancels a search and reaches full-screen TUIs.
+  /// ⌘⇧T is Ghostty's undo; Supacode owns tabs, so it goes to Undo Settle.
   internal static let appOwnedOverridesString = """
     confirm-close-surface = true
     focus-follows-mouse = false
@@ -710,6 +711,7 @@ final class GhosttyRuntime {
     keybind = super+g=unbind
     keybind = super+shift+g=unbind
     keybind = super+shift+f=unbind
+    keybind = super+shift+t=unbind
     """
 
   /// Reports Supacode in `TERM_PROGRAM` so programs detect the real host

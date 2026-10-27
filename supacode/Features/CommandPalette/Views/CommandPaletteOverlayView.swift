@@ -310,7 +310,7 @@ private struct CommandPaletteRowView: View {
       return "Script"
     case .mergeTask, .detachFocusedTab, .settleSelectedTask, .unsettleSelectedTask:
       return "Task"
-    case .resumeTask, .resumeMostRecentlySettledTask:
+    case .resumeTask, .resumeMostRecentlySettledTask, .undoSettle:
       return "Settled"
     case .selectTask:
       return "Active"
@@ -385,7 +385,7 @@ private struct CommandPaletteRowView: View {
       return "checkmark.circle"
     case .unsettleSelectedTask:
       return "arrow.uturn.backward.circle"
-    case .resumeTask, .resumeMostRecentlySettledTask:
+    case .resumeTask, .resumeMostRecentlySettledTask, .undoSettle:
       return "arrow.uturn.backward.circle"
     case .selectTask:
       return "sparkles.rectangle.stack"
@@ -414,7 +414,7 @@ private struct CommandPaletteRowView: View {
     case .renameBranch, .customizeRepositoryAppearance, .customizeWorktreeAppearance:
       return true
     case .runScript, .stopScript, .mergeTask, .detachFocusedTab, .resumeMostRecentlySettledTask, .resumeTask,
-      .selectTask, .settleSelectedTask, .unsettleSelectedTask:
+      .selectTask, .settleSelectedTask, .unsettleSelectedTask, .undoSettle:
       return true
     #if DEBUG
       case .debugTestToast:
@@ -592,6 +592,8 @@ private struct CommandPaletteRowView: View {
       base = "Reopen this settled task on its primary session"
     case .resumeMostRecentlySettledTask:
       base = "Reopen the task that settled last on its primary session"
+    case .undoSettle:
+      base = "Bring back the task settled inside its undo window, tabs intact"
     case .selectTask:
       base = "Show this task and focus its primary session"
     #if DEBUG

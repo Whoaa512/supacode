@@ -45,6 +45,8 @@ struct SessionShortcutTests {
     #expect(AppShortcuts.all.contains { $0.id == .unsettleSession })
     #expect(AppShortcuts.all.contains { $0.id == .nextSessionNeedsMe })
     #expect(AppShortcuts.all.contains { $0.id == .resumeMostRecentlySettledTask })
+    #expect(AppShortcuts.undoSettle.display == "⌘⇧T")
+    #expect(AppShortcuts.all.contains { $0.id == .undoSettle })
 
     let duplicates = Dictionary(grouping: AppShortcuts.all.filter(\.isEnabledByDefault), by: \.display)
       .filter { $0.value.count > 1 }

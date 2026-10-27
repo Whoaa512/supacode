@@ -416,6 +416,9 @@ struct WorktreeDetailView: View {
       .focusedSceneAction(\.resumeMostRecentlySettledTaskAction, enabled: true) {
         store.send(.resumeMostRecentlySettledTask)
       }
+      .focusedSceneAction(\.undoSettleAction, enabled: !store.pendingSettleCloses.isEmpty) {
+        store.send(.undoSettle)
+      }
       .focusedSceneAction(\.hideInactiveSessionsAction, enabled: true) {
         store.send(.repositories(.hideInactiveSessionsInSelectedTask))
       }

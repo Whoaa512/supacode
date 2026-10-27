@@ -19,7 +19,7 @@ public nonisolated enum AppShortcutID: Codable, Hashable, Sendable, CodingKeyRep
   case openWorktree, revealInFinder, openRepository, addRemoteRepository, cloneRepository, openPullRequest, copyPath
   case runScript, stopRunScript, renameTab, toggleWindowMode
   case newTerminalTab, newSession, newSessionInDirectory, settleSessionAndAdvance, unsettleSession
-  case nextSessionNeedsMe, resumeMostRecentlySettledTask, hideInactiveSessions, closeTab
+  case nextSessionNeedsMe, resumeMostRecentlySettledTask, undoSettle, hideInactiveSessions, closeTab
   case splitRight, splitLeft, splitDown, splitUp
   case focusSplitLeft, focusSplitRight, focusSplitUp, focusSplitDown
   case focusNextPane, focusPreviousPane
@@ -92,6 +92,7 @@ public nonisolated enum AppShortcutID: Codable, Hashable, Sendable, CodingKeyRep
     case .unsettleSession: "unsettleSession"
     case .nextSessionNeedsMe: "nextSessionNeedsMe"
     case .resumeMostRecentlySettledTask: "resumeMostRecentlySettledTask"
+    case .undoSettle: "undoSettle"
     case .hideInactiveSessions: "hideInactiveSessions"
     case .closeTab: "closeTab"
     case .splitRight: "splitRight"
@@ -161,6 +162,7 @@ public nonisolated enum AppShortcutID: Codable, Hashable, Sendable, CodingKeyRep
     "unsettleSession": .unsettleSession,
     "nextSessionNeedsMe": .nextSessionNeedsMe,
     "resumeMostRecentlySettledTask": .resumeMostRecentlySettledTask,
+    "undoSettle": .undoSettle,
     "hideInactiveSessions": .hideInactiveSessions,
     "closeTab": .closeTab,
     "splitRight": .splitRight,
@@ -252,6 +254,7 @@ public nonisolated enum AppShortcutID: Codable, Hashable, Sendable, CodingKeyRep
     case .unsettleSession: "Unsettle Session"
     case .nextSessionNeedsMe: "Next Session That Needs Me"
     case .resumeMostRecentlySettledTask: "Resume Most Recently Settled Task"
+    case .undoSettle: "Undo Settle"
     case .hideInactiveSessions: "Hide Ended Sessions in Task"
     case .closeTab: "Close Tab"
     case .splitRight: "Split Right"
@@ -608,6 +611,8 @@ public enum AppShortcuts {
   public static let resumeMostRecentlySettledTask = AppShortcut(
     id: .resumeMostRecentlySettledTask, key: "r", modifiers: [.command, .control]
   )
+  /// Ghostty's own ⌘⇧T (undo) is unbound in `GhosttyRuntime.appOwnedOverridesString`.
+  public static let undoSettle = AppShortcut(id: .undoSettle, key: "t", modifiers: [.command, .shift])
   public static let hideInactiveSessions = AppShortcut(
     id: .hideInactiveSessions, key: "h", modifiers: [.command, .control]
   )
@@ -747,7 +752,7 @@ public enum AppShortcuts {
       category: .tabSelection,
       shortcuts: [
         newTerminalTab, newSession, newSessionInDirectory,
-        settleSessionAndAdvance, unsettleSession, nextSessionNeedsMe, resumeMostRecentlySettledTask,
+        settleSessionAndAdvance, unsettleSession, nextSessionNeedsMe, resumeMostRecentlySettledTask, undoSettle,
         hideInactiveSessions, closeTab, renameTab,
       ]
         + tabSelection + [selectPreviousTab, selectNextTab]

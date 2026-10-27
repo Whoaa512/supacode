@@ -166,6 +166,7 @@ struct CommandPaletteFeature {
     case detachFocusedTab
     case activateTask(SessionRowID)
     case resumeMostRecentlySettledTask
+    case undoSettle
     case settleSelectedTask
     case unsettleSelectedTask
     case stopScript(UUID, name: String)
@@ -753,6 +754,8 @@ struct CommandPaletteFeature {
     items.append(contentsOf: customizeAppearanceItems(from: repositories))
     items.append(contentsOf: toggleCollapseRepositoryItems(from: repositories))
     items.append(contentsOf: settleItems(from: repositories))
+    // A task inside its undo window reads as settled, so with nothing settled there is nothing to undo.
+    if !repositories.recentlySettledTasks(limit: 1).isEmpty { items.append(undoSettleItem) }
     items.append(contentsOf: taskTransferItems(from: repositories))
     items.append(contentsOf: resumeTaskItems(from: repositories, now: now))
     // Worktree navigation is the ⌘P switcher's job (see `worktreeSwitcherItems`);
@@ -780,6 +783,13 @@ struct CommandPaletteFeature {
   /// context menu: an active row settles (and advances), a settled one comes
   /// back. The row names the task; the pick carries no id and the app re-reads
   /// the selection when it lands. A shell-only task has no session to settle.
+  static let undoSettleItem = CommandPaletteItem(
+    id: CommandPaletteItemID.undoSettle,
+    title: "Undo Settle",
+    subtitle: "Bring back the task settled moments ago, tabs intact",
+    kind: .undoSettle
+  )
+
   static func settleItems(from repositories: RepositoriesFeature.State) -> [CommandPaletteItem] {
     guard let selection = repositories.sessionSelection,
       let row = repositories.sessionItems[id: selection],
@@ -1044,6 +1054,7 @@ struct CommandPaletteFeature {
     ids.append(CommandPaletteItemID.toggleWindowMode)
     ids.append(CommandPaletteItemID.settleSelectedTask)
     ids.append(CommandPaletteItemID.unsettleSelectedTask)
+    ids.append(CommandPaletteItemID.undoSettle)
     ids.append(contentsOf: LayoutPaletteCommand.allCases.map(CommandPaletteItemID.layoutCommand))
     for repository in repositories {
       ids.append(CommandPaletteItemID.toggleCollapseRepository(repository.id))
@@ -1471,6 +1482,7 @@ private enum CommandPaletteItemID {
   static let resumeMostRecentlySettledTask: CommandPaletteItem.ID = "task.resume-recent"
 
   static let settleSelectedTask: CommandPaletteItem.ID = "task.settle-selected"
+  static let undoSettle: CommandPaletteItem.ID = "task.undo-settle"
 
   static let unsettleSelectedTask: CommandPaletteItem.ID = "task.unsettle-selected"
 
@@ -1611,7 +1623,7 @@ extension CommandPaletteFeature.Delegate {
     case .runScript, .stopScript:
       return scriptDelegateAction(for: kind)!
     case .mergeTask, .detachFocusedTab, .resumeMostRecentlySettledTask, .resumeTask, .selectTask, .settleSelectedTask,
-      .unsettleSelectedTask:
+      .unsettleSelectedTask, .undoSettle:
       return taskAction(for: kind)!
     #if DEBUG
       case .debugTestToast(let toast):
@@ -1657,6 +1669,8 @@ extension CommandPaletteFeature.Delegate {
       return .resumeMostRecentlySettledTask
     case .settleSelectedTask:
       return .settleSelectedTask
+    case .undoSettle:
+      return .undoSettle
     case .unsettleSelectedTask:
       return .unsettleSelectedTask
     case .resumeTask(let rowID), .selectTask(let rowID):
@@ -1690,7 +1704,7 @@ private func selectedEntryDelegateAction(
     .openPullRequest, .markPullRequestReady, .mergePullRequest,
     .closePullRequest, .copyFailingJobURL, .copyCiFailureLogs, .rerunFailedJobs,
     .openFailingCheckDetails, .runScript, .stopScript, .mergeTask, .detachFocusedTab, .resumeMostRecentlySettledTask,
-    .resumeTask, .selectTask, .settleSelectedTask, .unsettleSelectedTask:
+    .resumeTask, .selectTask, .settleSelectedTask, .unsettleSelectedTask, .undoSettle:
     return nil
   #if DEBUG
     case .debugTestToast:
@@ -1759,7 +1773,8 @@ private func pullRequestDelegateAction(
     .resumeTask,
     .selectTask,
     .settleSelectedTask,
-    .unsettleSelectedTask:
+    .unsettleSelectedTask,
+    .undoSettle:
     return nil
   #if DEBUG
     case .debugTestToast:

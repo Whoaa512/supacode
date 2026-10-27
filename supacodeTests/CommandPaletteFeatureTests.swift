@@ -278,6 +278,7 @@ struct CommandPaletteFeatureTests {
     let untyped = CommandPaletteFeature.filterItems(
       items: CommandPaletteFeature.commandPaletteItems(from: state, now: now), query: "", now: now)
     #expect(untyped.contains { $0.kind == .resumeMostRecentlySettledTask })
+    #expect(untyped.contains { $0.kind == .undoSettle }, "a settled task may still be inside its undo window")
     #expect(!untyped.contains { $0.kind.isResumeTask })
   }
 

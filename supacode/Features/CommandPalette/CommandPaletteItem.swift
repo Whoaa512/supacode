@@ -108,6 +108,8 @@ struct CommandPaletteItem: Identifiable, Equatable {
     case unsettleSelectedTask
     /// Brings back whichever task settled last, read when the pick lands.
     case resumeMostRecentlySettledTask
+    /// Brings back the task settled inside its undo window, read when the pick lands.
+    case undoSettle
     /// Brings a settled task back; the row id is all that is carried.
     case resumeTask(SessionRowID)
     /// Shows a running task; the row id is all that is carried.
@@ -154,7 +156,7 @@ struct CommandPaletteItem: Identifiable, Equatable {
       true
     case .runScript, .stopScript:
       true
-    case .resumeMostRecentlySettledTask, .settleSelectedTask, .unsettleSelectedTask:
+    case .resumeMostRecentlySettledTask, .settleSelectedTask, .unsettleSelectedTask, .undoSettle:
       true
     case .mergeTask, .detachFocusedTab, .resumeTask, .selectTask:
       false
@@ -190,7 +192,7 @@ struct CommandPaletteItem: Identifiable, Equatable {
       .forkWorktree:
       false
     case .runScript, .stopScript, .mergeTask, .detachFocusedTab, .resumeMostRecentlySettledTask, .resumeTask,
-      .selectTask, .settleSelectedTask, .unsettleSelectedTask:
+      .selectTask, .settleSelectedTask, .unsettleSelectedTask, .undoSettle:
       false
     #if DEBUG
       case .debugTestToast:
@@ -236,6 +238,8 @@ struct CommandPaletteItem: Identifiable, Equatable {
       nil
     case .resumeMostRecentlySettledTask:
       AppShortcuts.resumeMostRecentlySettledTask
+    case .undoSettle:
+      AppShortcuts.undoSettle
     case .settleSelectedTask:
       AppShortcuts.settleSessionAndAdvance
     case .unsettleSelectedTask:

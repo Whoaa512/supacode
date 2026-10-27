@@ -91,6 +91,7 @@ struct GhosttyRuntimeBundledOverridesTests {
     #expect(overrides.contains("keybind = super+g=unbind"))
     #expect(overrides.contains("keybind = super+shift+g=unbind"))
     #expect(overrides.contains("keybind = super+shift+f=unbind"))
+    #expect(overrides.contains("keybind = super+shift+t=unbind"), "Undo Settle owns ⌘⇧T, not Ghostty's undo")
   }
 
   @Test func configResolutionMergeLoadsBothTiers() {

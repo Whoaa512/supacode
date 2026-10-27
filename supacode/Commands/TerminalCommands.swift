@@ -13,6 +13,7 @@ struct TerminalCommands: Commands {
   @FocusedValue(\.unsettleSessionAction) private var unsettleSessionAction
   @FocusedValue(\.nextSessionNeedsMeAction) private var nextSessionNeedsMeAction
   @FocusedValue(\.resumeMostRecentlySettledTaskAction) private var resumeMostRecentlySettledTaskAction
+  @FocusedValue(\.undoSettleAction) private var undoSettleAction
   @FocusedValue(\.hideInactiveSessionsAction) private var hideInactiveSessionsAction
   @FocusedValue(\.renameTabAction) private var renameTabAction
   @FocusedValue(\.splitTerminalAction) private var splitTerminalAction
@@ -89,6 +90,16 @@ struct TerminalCommands: Commands {
       .help(
         "Reopen the task settled last on its primary session "
           + "(\(AppShortcuts.resumeMostRecentlySettledTask.effective(from: overrides)?.display ?? "none"))"
+      )
+
+      Button("Undo Settle") {
+        undoSettleAction?()
+      }
+      .appKeyboardShortcut(AppShortcuts.undoSettle.effective(from: overrides))
+      .disabled(undoSettleAction?.isEnabled != true)
+      .help(
+        "Bring back the task settled inside its undo window, tabs intact "
+          + "(\(AppShortcuts.undoSettle.effective(from: overrides)?.display ?? "none"))"
       )
 
       Button("Hide Ended Sessions in Task") {
@@ -318,6 +329,10 @@ private struct ResumeMostRecentlySettledTaskActionKey: FocusedValueKey {
   typealias Value = FocusedAction<Void>
 }
 
+private struct UndoSettleActionKey: FocusedValueKey {
+  typealias Value = FocusedAction<Void>
+}
+
 private struct HideInactiveSessionsActionKey: FocusedValueKey {
   typealias Value = FocusedAction<Void>
 }
@@ -365,6 +380,11 @@ extension FocusedValues {
   var resumeMostRecentlySettledTaskAction: FocusedAction<Void>? {
     get { self[ResumeMostRecentlySettledTaskActionKey.self] }
     set { self[ResumeMostRecentlySettledTaskActionKey.self] = newValue }
+  }
+
+  var undoSettleAction: FocusedAction<Void>? {
+    get { self[UndoSettleActionKey.self] }
+    set { self[UndoSettleActionKey.self] = newValue }
   }
 
   var hideInactiveSessionsAction: FocusedAction<Void>? {

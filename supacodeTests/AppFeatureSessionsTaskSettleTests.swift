@@ -1084,7 +1084,8 @@ struct AppFeatureSessionsTaskSettleTests {
 
     #expect(settledAt("a", in: store) == now)
     #expect(store.state.pendingSettleCloses == [task])
-    #expect(store.state.alert == nil && store.state.terminals.layouts[id: task]?.alert == nil, "undo is the confirmation")
+    #expect(store.state.alert == nil, "undo is the confirmation")
+    #expect(store.state.terminals.layouts[id: task]?.alert == nil)
     #expect(Set(surfaces(of: task, in: store)) == [primarySurface, secondSurface])
     #expect(!store.state.repositories.sessionsSidebarStructure.liveIDs.contains(.task(task)), "reads as settled")
 
@@ -1133,6 +1134,22 @@ struct AppFeatureSessionsTaskSettleTests {
 
     #expect(store.state.pendingSettleCloses.isEmpty)
     #expect(settledAt("a", in: store) == nil)
+    #expect(Set(surfaces(of: task, in: store)) == [primarySurface, secondSurface])
+  }
+
+  @Test(.dependencies) func thePalettesUndoSettleBringsTheTaskBack() async {
+    let clock = TestClock()
+    let recorded = Recorded()
+    let store = graceStore(recorded, clock: clock)
+
+    await store.send(.repositories(.settleTaskRequested(task)))
+    await store.skipReceivedActions(strict: false)
+    await store.send(.commandPalette(.delegate(.undoSettle)))
+    await clock.advance(by: .seconds(10))
+    await store.finish()
+    await store.skipReceivedActions(strict: false)
+
+    #expect(store.state.pendingSettleCloses.isEmpty)
     #expect(Set(surfaces(of: task, in: store)) == [primarySurface, secondSurface])
   }
 
