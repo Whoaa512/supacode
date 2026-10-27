@@ -918,6 +918,65 @@ struct AppFeatureSessionsTaskSettleTests {
     #expect(settledAt("other", in: store) == nil)
   }
 
+  @Test(.dependencies) func confirmingAnOffScreenSettleRunsThePendingAdvance() async throws {
+    confirmClose(.always)
+    let recorded = Recorded()
+    let store = try offScreenStore(recorded, pending: .task(otherTask))
+
+    await store.send(.repositories(.settleTaskRequested(otherTask)))
+    await store.finish()
+    await store.skipReceivedActions(strict: false)
+    await store.send(.alert(.presented(.confirmSettleTask(otherTask))))
+    await store.finish()
+    await store.skipReceivedActions(strict: false)
+
+    #expect(store.state.pendingSettleAdvance == nil)
+    #expect(Set(recorded.shown) == [task], "the advance moves on to the next live task")
+  }
+
+  @Test(.dependencies, arguments: ["dismissed", "replaced"])
+  func anOffScreenSettleConfirmationLeavingWithoutCloseSettlesNothing(how: String) async throws {
+    confirmClose(.always)
+    let recorded = Recorded()
+    let store = try offScreenStore(recorded, pending: .task(otherTask))
+
+    await store.send(.repositories(.settleTaskRequested(otherTask)))
+    await store.finish()
+    await store.skipReceivedActions(strict: false)
+    try #require(AppFeature.settleConfirmationTask(store.state.alert) == otherTask)
+    if how == "dismissed" {
+      await store.send(.alert(.dismiss))
+    } else {
+      await store.send(.openWorktreeFailed(OpenActionError(title: "Failed", message: "App not found.")))
+    }
+    await store.finish()
+    await store.skipReceivedActions(strict: false)
+
+    #expect(AppFeature.settleConfirmationTask(store.state.alert) == nil)
+    #expect(store.state.pendingSettleAdvance == nil)
+    #expect(surfaces(of: otherTask, in: store) == [otherSurface])
+    #expect(settledAt("other", in: store) == nil)
+    #expect(recorded.shown.isEmpty)
+  }
+
+  @Test(.dependencies) func aSettleBehindAnotherAlertLeavesThatAlertAndArmsNoAdvance() async throws {
+    confirmClose(.always)
+    let recorded = Recorded()
+    var initial = state(second: live("b", pid: 12))
+    initial.repositories.sessionSelection = .task(otherTask)
+    initial.alert = AlertState { TextState("Other") }
+    let store = store(initial, recorded: recorded)
+
+    await store.send(.repositories(.settleTaskRequested(otherTask)))
+    await store.send(.settleSessionAndAdvance)
+    await store.finish()
+    await store.skipReceivedActions(strict: false)
+
+    #expect(store.state.alert == AlertState { TextState("Other") })
+    #expect(store.state.pendingSettleAdvance == nil)
+    #expect(surfaces(of: otherTask, in: store) == [otherSurface])
+  }
+
   @Test(.dependencies) func settlingATaskOffScreenWithoutConfirmationClosesStraightAway() async throws {
     confirmClose(.never)
     let recorded = Recorded()

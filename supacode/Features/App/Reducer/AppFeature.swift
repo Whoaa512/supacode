@@ -2468,7 +2468,12 @@ struct AppFeature {
         return .none
       }
     }
-    core
+    Reduce { state, action in
+      let asking = Self.settleConfirmationTask(state.alert)
+      let effect = core.reduce(into: &state, action: action)
+      guard let asking else { return effect }
+      return .merge(effect, Self.settleConfirmationDisplaced(asking, by: action, state: &state))
+    }
     Scope(state: \.terminals, action: \.terminals) {
       TerminalsFeature()
     }

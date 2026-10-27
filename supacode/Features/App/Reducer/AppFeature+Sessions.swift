@@ -469,6 +469,7 @@ extension AppFeature {
     guard layoutID != state.shownTerminal?.layoutID, offScreenSettleNeedsConfirmation else {
       return .send(.terminals(.layouts(.element(id: layoutID, action: .closeAllTabsRequested))))
     }
+    guard state.alert == nil else { return .none }
     state.alert = settleConfirmationAlert(layoutID, tabCount: layout.layout.allContentIDs.count)
     return .none
   }
@@ -489,6 +490,27 @@ extension AppFeature {
     } message: {
       TextState(tabCount == 1 ? "Closing will end this tab's session." : "Closing will end these tabs' sessions.")
     }
+  }
+
+  /// The task an app-level settle confirmation is asking about.
+  static func settleConfirmationTask(_ alert: AlertState<Alert>?) -> LayoutID? {
+    for button in alert?.buttons ?? [] {
+      if case .confirmSettleTask(let layoutID) = button.action.action { return layoutID }
+    }
+    return nil
+  }
+
+  /// A settle confirmation that leaves by any way but its Close button
+  /// (dismissed, or replaced by another alert) settles nothing, so the
+  /// settle-and-advance waiting on it is dropped.
+  static func settleConfirmationDisplaced(
+    _ asking: LayoutID, by action: Action, state: inout State
+  ) -> Effect<Action> {
+    if case .alert(.presented(.confirmSettleTask)) = action { return .none }
+    let dismissed: Bool = if case .alert(.dismiss) = action { true } else { false }
+    if dismissed { state.alert = nil }
+    guard dismissed || settleConfirmationTask(state.alert) != asking else { return .none }
+    return settleAdvanceEffect(closed: nil, cancelled: asking, state: &state)
   }
 
   /// The task whose tabs this action just closed for a settle: a close-all
@@ -617,6 +639,8 @@ extension AppFeature {
   }
 
   static func handleSettleSessionAndAdvance(state: inout State) -> Effect<Action> {
+    // Behind another dialog a settle could neither ask nor be answered.
+    guard state.alert == nil else { return .none }
     let currentID = focusedSessionRowID(state: state) ?? state.repositories.sessionSelection
     let settledTask: LayoutID?
     let settleEffect: Effect<Action>
