@@ -42,7 +42,9 @@ For each candidate, `git show --stat <sha>` and decide. Standing verdicts:
 
 | Upstream area | Verdict |
 |---|---|
-| Build tooling, Makefile, scripts, ghostty/zmx patches | port (check the fork's SDK-overlay fallthrough in `scripts/select-developer-dir.sh` survives) |
+| Build tooling, Makefile, scripts, ghostty/zmx patches | port. Since 2026-10-27 (Zig 0.16) there is no SDK overlay any more; any Xcode with the 26 SDK links |
+| ghostty / zmx submodule bump | port, then rebase the fork-only patches: `git -C ThirdParty/ghostty apply` patches 1..n-1, `git add -A`, `git apply --3way` the failing one, resolve, regenerate with `git diff` (`git add -N` new files first). Prove the chain with a temp `git worktree add` of the pin. Check each fork-only zmx patch against the new zmx first: two were already upstream in 2d23c0d |
+| macOS ≤ 26.3 isolated-deinit guard (#924 and follow-ups) | skip while every build machine is on ≥ 26.4; tracked under "Re-implement later" in the 2026-10-27 note |
 | Git client, watcher, fsmonitor, PR/status polling | port; the fork often has its own fix for the same symptom, keep both when they compose |
 | Agent presence, hook extensions, OSC protocol | port, then re-check installed extensions (Settings → agent integrations must read "Installed") |
 | Licensing, Team leases, creation limits, checkout prompts | skip: no licensing in the fork |
@@ -66,7 +68,12 @@ fork behaviour, re-grep for zero markers, `git add <files>`,
 `GIT_EDITOR=true git cherry-pick --continue`. If the pick fights the task
 model, `git cherry-pick --abort` and reclassify as skip / re-implement.
 
-Conflict shapes that recur: a union of two `case a, b:` lists, two
+Conflict shapes that recur: an exhaustive `switch self` over `AppShortcut`
+(the fork has ~14 extra cases; add them, don't `default:`), a `permit:` /
+`licenseClient` thread through creation (strip, the fork has no licensing),
+`GhosttySurfaceView` where git aligns upstream's `closeSurface` hunk against
+the fork-only `prepareForDeferredTeardown` / `isolated deinit` (resolve by
+hand, keep the fork's deinit), a union of two `case a, b:` lists, two
 `private` → non-`private` visibility edits on the same declaration (the fork
 exposes types for tests), the shared closing brace at the end of a conflict
 region (`awk` brace delta must be 0), the HEAD side's last initializer line
@@ -91,7 +98,14 @@ swift-format drifted; lint the touched files only and do not commit the churn.
 
 Known isolated-pass flakes: `settingsChangedPropagatesRepositorySettings`,
 `deleteSocketDeeplinkFailsOnScriptCancellation`. `GhosttyRuntimeBundledOverridesTests`
-color tests read the real `~/.config/ghostty/config`.
+and the `.light` arguments of `WindowAppearanceTests` read the real
+`~/.config/ghostty/config` (cj's sets `background = 000000`); prove it by
+moving the config aside for one run, then put it back.
+
+`build-ghostty.sh` resets patched files when a patch neither applies nor
+reverse-applies, so run it from a pristine submodule tree (`git -C
+ThirdParty/ghostty checkout -- . && git clean -fdq`, the files are
+regenerable from `patches/`), never from a hand-patched one.
 
 One commit per ported upstream commit (the cherry-pick itself). Conflict
 fix-ups go into that commit, not a follow-up.
