@@ -875,7 +875,7 @@ struct AppFeatureSessionsTaskSettleTests {
     await store.skipReceivedActions(strict: false)
 
     let alert = try #require(store.state.alert)
-    #expect(alert.buttons.compactMap(\.action.action).contains(.confirmSettleTask(otherTask)))
+    #expect(alert.buttons.compactMap(\.action.action).contains(.confirmSettleTask(otherTask, tabCount: 1)))
     #expect(store.state.terminals.layouts[id: otherTask]?.alert == nil, "no layout alert nobody presents")
     #expect(surfaces(of: otherTask, in: store) == [otherSurface])
     #expect(settledAt("other", in: store) == nil)
@@ -889,7 +889,7 @@ struct AppFeatureSessionsTaskSettleTests {
     await store.send(.repositories(.settleTaskRequested(otherTask)))
     await store.finish()
     await store.skipReceivedActions(strict: false)
-    await store.send(.alert(.presented(.confirmSettleTask(otherTask))))
+    await store.send(.alert(.presented(.confirmSettleTask(otherTask, tabCount: 1))))
     await store.finish()
     await store.skipReceivedActions(strict: false)
 
@@ -918,6 +918,38 @@ struct AppFeatureSessionsTaskSettleTests {
     #expect(settledAt("other", in: store) == nil)
   }
 
+  @Test(.dependencies) func confirmingAnOffScreenSettleAfterATabWasAddedAsksAgain() async throws {
+    confirmClose(.always)
+    let recorded = Recorded()
+    let store = try offScreenStore(recorded)
+    let late = UUID(uuidString: "00000000-0000-0000-0000-0000000000B9")!
+
+    await store.send(.repositories(.settleTaskRequested(otherTask)))
+    await store.finish()
+    await store.skipReceivedActions(strict: false)
+    let paneID = try #require(store.state.terminals.layouts[id: otherTask]?.layout.panes.first?.id)
+    await store.send(
+      .terminals(
+        .layouts(
+          .element(
+            id: otherTask,
+            action: .newTab(
+              inPane: paneID,
+              spec: NewTabSpec(
+                tabID: TabID(rawValue: late), contentID: ContentID(rawValue: late), title: "Late",
+                content: .terminal(TerminalContentState(workingDirectory: nil)), geometry: .fallback))))))
+    await store.finish()
+    await store.skipReceivedActions(strict: false)
+    await store.send(.alert(.presented(.confirmSettleTask(otherTask, tabCount: 1))))
+    await store.finish()
+    await store.skipReceivedActions(strict: false)
+
+    #expect(Set(surfaces(of: otherTask, in: store)) == [otherSurface, late], "the answer named one tab")
+    #expect(settledAt("other", in: store) == nil)
+    let again = try #require(store.state.alert)
+    #expect(again.buttons.compactMap(\.action.action).contains(.confirmSettleTask(otherTask, tabCount: 2)))
+  }
+
   @Test(.dependencies) func confirmingAnOffScreenSettleRunsThePendingAdvance() async throws {
     confirmClose(.always)
     let recorded = Recorded()
@@ -926,7 +958,7 @@ struct AppFeatureSessionsTaskSettleTests {
     await store.send(.repositories(.settleTaskRequested(otherTask)))
     await store.finish()
     await store.skipReceivedActions(strict: false)
-    await store.send(.alert(.presented(.confirmSettleTask(otherTask))))
+    await store.send(.alert(.presented(.confirmSettleTask(otherTask, tabCount: 1))))
     await store.finish()
     await store.skipReceivedActions(strict: false)
 

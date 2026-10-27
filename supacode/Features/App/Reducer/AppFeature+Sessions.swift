@@ -485,17 +485,28 @@ extension AppFeature {
     AlertState {
       TextState(tabCount == 1 ? "Close Tab?" : "Close \(tabCount) Tabs?")
     } actions: {
-      ButtonState(role: .destructive, action: .confirmSettleTask(layoutID)) { TextState("Close") }
+      ButtonState(role: .destructive, action: .confirmSettleTask(layoutID, tabCount: tabCount)) { TextState("Close") }
       ButtonState(role: .cancel, action: .cancelSettleTask(layoutID)) { TextState("Cancel") }
     } message: {
       TextState(tabCount == 1 ? "Closing will end this tab's session." : "Closing will end these tabs' sessions.")
     }
   }
 
+  /// A tab opened while the confirmation waited was not asked about, so
+  /// the user is asked again with the new count instead of losing it.
+  static func confirmSettleTask(_ layoutID: LayoutID, shownTabCount: Int, state: inout State) -> Effect<Action> {
+    let tabCount = state.terminals.layouts[id: layoutID]?.layout.allContentIDs.count ?? 0
+    guard tabCount <= shownTabCount else {
+      state.alert = settleConfirmationAlert(layoutID, tabCount: tabCount)
+      return .none
+    }
+    return .send(.terminals(.layouts(.element(id: layoutID, action: .closeAllTabsConfirmed))))
+  }
+
   /// The task an app-level settle confirmation is asking about.
   static func settleConfirmationTask(_ alert: AlertState<Alert>?) -> LayoutID? {
     for button in alert?.buttons ?? [] {
-      if case .confirmSettleTask(let layoutID) = button.action.action { return layoutID }
+      if case .confirmSettleTask(let layoutID, _) = button.action.action { return layoutID }
     }
     return nil
   }

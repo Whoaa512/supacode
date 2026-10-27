@@ -420,7 +420,7 @@ struct AppFeature {
     case confirmQuit
     case confirmQuitAndTerminate
     case confirmTerminateAllTerminalSessions
-    case confirmSettleTask(LayoutID)
+    case confirmSettleTask(LayoutID, tabCount: Int)
     case cancelSettleTask(LayoutID)
   }
 
@@ -1717,9 +1717,9 @@ struct AppFeature {
         state.alert = nil
         return Self.cancelBranchMismatchResume(state: &state)
 
-      case .alert(.presented(.confirmSettleTask(let layoutID))):
+      case .alert(.presented(.confirmSettleTask(let layoutID, let tabCount))):
         state.alert = nil
-        return .send(.terminals(.layouts(.element(id: layoutID, action: .closeAllTabsConfirmed))))
+        return Self.confirmSettleTask(layoutID, shownTabCount: tabCount, state: &state)
 
       case .alert(.presented(.cancelSettleTask(let layoutID))):
         state.alert = nil
