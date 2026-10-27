@@ -238,12 +238,13 @@ struct TerminalsFeature {
       case .sessionReplaced(let layoutID, let old, let new):
         // Queued even when it moves nothing here: the replaced session may
         // be one only the stored list names.
+        let known = state.members[layoutID] ?? []
         if state.storedSessions == .pending {
           state.pendingMembership.append(.replaced(layoutID, old: old, new: new))
+          // The load replays it onto the stored list, whatever that holds.
+          if known.isEmpty { return .none }
         }
-        guard
-          let members = TaskMembership.replacing(old, with: new, in: state.members[layoutID] ?? [])
-        else { return .none }
+        guard let members = TaskMembership.replacing(old, with: new, in: known) else { return .none }
         state.members[layoutID] = members
         return .run { _ in await layoutChangeObserver.sessionsChanged(layoutID) }
 
@@ -398,15 +399,24 @@ extension TerminalsFeature.State {
   /// A stored task's members once its record is read. The first read
   /// applies everything queued since launch to the stored list, so the
   /// primary is the one the stored order and those changes give, whichever
-  /// agent reported first. A task stored with no session has nothing the
-  /// run's list lacks, and a later read only adds what the run does not list.
+  /// agent reported first. A task stored with no session keeps the run's
+  /// order with only the queued replacements applied, and a later read only
+  /// adds what the run does not list.
   fileprivate func hydratedMembers(of record: TaskRecord) -> [TaskMember] {
     let runtime = members[record.id] ?? []
-    guard storedSessions == .pending, !record.sessions.isEmpty else {
+    guard storedSessions == .pending else {
       return runtime + record.sessions.map(TaskMember.session).filter { !runtime.contains($0) }
     }
+    guard !record.sessions.isEmpty else { return replacements(for: record.id, onto: runtime) }
     let replayed = TaskMembership.replaying(pendingMembership, for: record.id, onto: record.sessions)
     return replayed + runtime.filter { !replayed.contains($0) }
+  }
+
+  private func replacements(for layoutID: LayoutID, onto members: [TaskMember]) -> [TaskMember] {
+    pendingMembership.reduce(members) { members, change in
+      guard case .replaced(layoutID, let old, let new) = change else { return members }
+      return TaskMembership.replacing(old, with: new, in: members) ?? members
+    }
   }
 }
 

@@ -25,8 +25,8 @@ struct TaskMembershipReplacingTests {
     #expect(result == [.session(three), .session(two), .session(one)])
   }
 
-  @Test func noKnownMembersLeavesThePlacingToTheStoredList() {
-    #expect(TaskMembership.replacing(one, with: two, in: []) == nil)
+  @Test func noKnownMembersStillKeepsTheReplacedSession() {
+    #expect(TaskMembership.replacing(one, with: two, in: []) == [.session(two), .session(one)])
   }
 
   @Test func replacingASessionWithItselfMovesNothing() {

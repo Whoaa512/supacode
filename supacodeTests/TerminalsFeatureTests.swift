@@ -1402,6 +1402,28 @@ struct TerminalsFeatureTests {
     #expect(store.state.members[minted] == members)
   }
 
+  /// A store that will never place the replaced session (loaded, unreadable,
+  /// or a record with no sessions) must not lose it from a task the run
+  /// knows nothing else about.
+  @Test(.dependencies, arguments: ["loaded", "unreadable", "pendingEmptyRecord"])
+  func aReplacementWithNoKnownMembersKeepsBoth(_ store: String) async {
+    let minted = LayoutID(task: UUID())
+    let (one, two) = (SessionKey(harness: .pi, sessionID: "one"), SessionKey(harness: .pi, sessionID: "two"))
+    let record = Self.task(minted, on: "/tmp/repo")
+    let testStore = TestStore(initialState: TerminalsFeature.State()) { TerminalsFeature() }
+    testStore.exhaustivity = .off
+    switch store {
+    case "loaded": await testStore.send(.layoutsHydrated(Self.file([])))
+    case "unreadable": await testStore.send(.storedSessionsUnreadable)
+    default: break
+    }
+
+    await testStore.send(.sessionReplaced(minted, old: one, new: two))
+    if store == "pendingEmptyRecord" { await testStore.send(.layoutsHydrated(Self.file([record]))) }
+
+    #expect(testStore.state.members[minted] == [.session(two), .session(one)])
+  }
+
   @Test(.dependencies) func detachingATaskForgetsItsMembers() async {
     let minted = LayoutID(task: UUID())
     let kept = LayoutID(task: UUID())

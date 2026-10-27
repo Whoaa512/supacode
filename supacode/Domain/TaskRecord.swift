@@ -207,14 +207,14 @@ nonisolated enum TaskMembership {
   /// it. A session already listed behind `old` moves up into that slot and
   /// everything else keeps its order. An unlisted `old` is still kept,
   /// directly after `new` (both appended when `new` is unlisted too), so a
-  /// replaced session never drops out of a task the run knows. `nil` when
-  /// there is nothing to move: `old == new`, no members are known yet (the
-  /// stored list, once loaded, places it), or `new` is already ahead of
+  /// replaced session never drops out of a task, even one with no members
+  /// known yet (a pending stored list replays over it on load). `nil` when
+  /// there is nothing to move: `old == new`, or `new` is already ahead of
   /// `old` (a primary resumed on a tangent's surface is still the primary).
   static func replacing(_ old: SessionKey, with new: SessionKey, in members: [TaskMember]) -> [TaskMember]? {
     guard old != new else { return nil }
     guard let slot = members.firstIndex(of: .session(old)) else {
-      return members.isEmpty ? nil : keeping(old, after: new, in: members)
+      return keeping(old, after: new, in: members)
     }
     var result = members
     if let current = members.firstIndex(of: .session(new)) {
