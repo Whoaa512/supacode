@@ -269,10 +269,10 @@ extension AppFeature {
         return .merge(effects)
 
       case .repositories(.delegate(.settleAndCloseSession(let key))):
-        return Self.settleAndCloseSession(key, state: state)
+        return Self.settleAndCloseSession(key, state: &state)
 
       case .repositories(.delegate(.settleTask(let layoutID))):
-        return Self.settleTask(layoutID, state: state)
+        return Self.settleTask(layoutID, state: &state)
 
       case .repositories(.delegate(.markRowUnread(let id, let unread))):
         let surfaces = Self.liveSurfaces(of: id, state: state)
@@ -415,7 +415,11 @@ extension AppFeature {
       return .send(.repositories(.settleSession(key)))
     }
     // The session is over whatever the close confirmation says.
-    return .merge(.send(.repositories(.settleSession(key))), settleTask(layoutID, state: state))
+    // An agent quitting must not raise a dialog on its own; the layout's
+    // alert waits until its task is on screen.
+    return .merge(
+      .send(.repositories(.settleSession(key))),
+      .send(.terminals(.layouts(.element(id: layoutID, action: .closeAllTabsRequested)))))
   }
 
   /// `new` takes `old`'s slot in the task that owns the surface. `old` is
@@ -454,13 +458,37 @@ extension AppFeature {
   /// close-confirmation setting still guards a busy one) and marks its
   /// current primary once they are closing, so a cancelled confirmation
   /// settles nothing. A task with no tabs open is only marked. A shell-only
-  /// task has no session to mark; its last tab closing removes it.
-  static func settleTask(_ layoutID: LayoutID, state: State) -> Effect<Action> {
+  /// task has no session to mark; its last tab closing removes it. A task
+  /// not on screen asks in the main window: its layout's own alert is only
+  /// presented for the shown layout.
+  static func settleTask(_ layoutID: LayoutID, state: inout State) -> Effect<Action> {
     guard let layout = state.terminals.layouts[id: layoutID], !layout.layout.allContentIDs.isEmpty else {
       guard let primary = primarySession(of: layoutID, state: state) else { return .none }
       return .send(.repositories(.settleSession(primary)))
     }
-    return .send(.terminals(.layouts(.element(id: layoutID, action: .closeAllTabsRequested))))
+    guard layoutID != state.shownTerminal?.layoutID, offScreenSettleNeedsConfirmation else {
+      return .send(.terminals(.layouts(.element(id: layoutID, action: .closeAllTabsRequested))))
+    }
+    state.alert = settleConfirmationAlert(layoutID, tabCount: layout.layout.allContentIDs.count)
+    return .none
+  }
+
+  /// Busyness lives on the content runtime, out of the app's reach, so
+  /// `.busy` asks as `.always` does.
+  private static var offScreenSettleNeedsConfirmation: Bool {
+    @Shared(.settingsFile) var settingsFile: SettingsFile
+    return settingsFile.global.confirmCloseTab != .never
+  }
+
+  private static func settleConfirmationAlert(_ layoutID: LayoutID, tabCount: Int) -> AlertState<Alert> {
+    AlertState {
+      TextState(tabCount == 1 ? "Close Tab?" : "Close \(tabCount) Tabs?")
+    } actions: {
+      ButtonState(role: .destructive, action: .confirmSettleTask(layoutID)) { TextState("Close") }
+      ButtonState(role: .cancel, action: .cancelSettleTask(layoutID)) { TextState("Cancel") }
+    } message: {
+      TextState(tabCount == 1 ? "Closing will end this tab's session." : "Closing will end these tabs' sessions.")
+    }
   }
 
   /// The task whose tabs this action just closed for a settle: a close-all
@@ -470,6 +498,7 @@ extension AppFeature {
   static func taskClosedForSettle(_ action: Action, state: State) -> LayoutID? {
     switch action {
     case .terminals(.layouts(.element(let layoutID, .closeAllTabsRequested))),
+      .terminals(.layouts(.element(let layoutID, .closeAllTabsConfirmed))),
       .terminals(.layouts(.element(let layoutID, .alert(.presented(.confirmCloseAll))))):
       guard let layout = state.terminals.layouts[id: layoutID] else { return layoutID }
       return layout.alert == nil && layout.layout.allContentIDs.isEmpty ? layoutID : nil
@@ -573,8 +602,8 @@ extension AppFeature {
   /// task's primary it settles the task. On any other session it marks that
   /// session and closes its own tab the way Cmd-W would: a tangent must not
   /// take the rest of its task down with it.
-  static func settleAndCloseSession(_ key: SessionKey, state: State) -> Effect<Action> {
-    if let layoutID = taskLed(by: key, state: state) { return settleTask(layoutID, state: state) }
+  static func settleAndCloseSession(_ key: SessionKey, state: inout State) -> Effect<Action> {
+    if let layoutID = taskLed(by: key, state: state) { return settleTask(layoutID, state: &state) }
     let closes = state.repositories.sessionSnapshots.filter { $0.sessionKey == key }.map {
       Effect<Action>.send(
         .terminals(
@@ -594,10 +623,10 @@ extension AppFeature {
     switch currentID {
     case .implicit(let key):
       settledTask = taskLed(by: key, state: state)
-      settleEffect = settleAndCloseSession(key, state: state)
+      settleEffect = settleAndCloseSession(key, state: &state)
     case .task(let layoutID):
       settledTask = layoutID
-      settleEffect = settleTask(layoutID, state: state)
+      settleEffect = settleTask(layoutID, state: &state)
     case .provisional, nil:
       return .none
     }

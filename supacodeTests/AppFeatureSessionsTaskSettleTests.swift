@@ -852,6 +852,99 @@ struct AppFeatureSessionsTaskSettleTests {
       "a task with tabs open is never shown settled")
   }
 
+  // MARK: - Settling a task that is not on screen
+
+  /// `task` is on screen; `otherTask`'s layout alert would have no host.
+  private func offScreenStore(
+    _ recorded: Recorded, pending: SessionRowID? = nil
+  ) throws -> TestStoreOf<AppFeature> {
+    var initial = state(second: live("b", pid: 12))
+    initial.pendingSettleAdvance = pending
+    try #require(initial.shownTerminal?.layoutID == task)
+    return store(initial, recorded: recorded)
+  }
+
+  @Test(.dependencies, arguments: [ConfirmCloseTabMode.always, .busy])
+  func settlingATaskOffScreenAsksInTheMainWindow(mode: ConfirmCloseTabMode) async throws {
+    confirmClose(mode)
+    let recorded = Recorded()
+    let store = try offScreenStore(recorded)
+
+    await store.send(.repositories(.settleTaskRequested(otherTask)))
+    await store.finish()
+    await store.skipReceivedActions(strict: false)
+
+    let alert = try #require(store.state.alert)
+    #expect(alert.buttons.compactMap(\.action.action).contains(.confirmSettleTask(otherTask)))
+    #expect(store.state.terminals.layouts[id: otherTask]?.alert == nil, "no layout alert nobody presents")
+    #expect(surfaces(of: otherTask, in: store) == [otherSurface])
+    #expect(settledAt("other", in: store) == nil)
+  }
+
+  @Test(.dependencies) func confirmingAnOffScreenSettleClosesItsTabsAndSettlesItsPrimary() async throws {
+    confirmClose(.always)
+    let recorded = Recorded()
+    let store = try offScreenStore(recorded)
+
+    await store.send(.repositories(.settleTaskRequested(otherTask)))
+    await store.finish()
+    await store.skipReceivedActions(strict: false)
+    await store.send(.alert(.presented(.confirmSettleTask(otherTask))))
+    await store.finish()
+    await store.skipReceivedActions(strict: false)
+
+    #expect(store.state.alert == nil)
+    #expect(surfaces(of: otherTask, in: store).isEmpty)
+    #expect(recorded.closed.value == [otherSurface])
+    #expect(settledAt("other", in: store) == now)
+    #expect(Set(surfaces(of: task, in: store)) == [primarySurface, secondSurface], "the shown task is untouched")
+  }
+
+  @Test(.dependencies) func cancellingAnOffScreenSettleSettlesNothingAndDropsThePendingAdvance() async throws {
+    confirmClose(.always)
+    let recorded = Recorded()
+    let store = try offScreenStore(recorded, pending: .task(otherTask))
+
+    await store.send(.repositories(.settleTaskRequested(otherTask)))
+    await store.finish()
+    await store.skipReceivedActions(strict: false)
+    await store.send(.alert(.presented(.cancelSettleTask(otherTask))))
+    await store.finish()
+    await store.skipReceivedActions(strict: false)
+
+    #expect(store.state.alert == nil)
+    #expect(store.state.pendingSettleAdvance == nil)
+    #expect(surfaces(of: otherTask, in: store) == [otherSurface])
+    #expect(settledAt("other", in: store) == nil)
+  }
+
+  @Test(.dependencies) func settlingATaskOffScreenWithoutConfirmationClosesStraightAway() async throws {
+    confirmClose(.never)
+    let recorded = Recorded()
+    let store = try offScreenStore(recorded)
+
+    await store.send(.repositories(.settleTaskRequested(otherTask)))
+    await store.finish()
+    await store.skipReceivedActions(strict: false)
+
+    #expect(store.state.alert == nil)
+    #expect(surfaces(of: otherTask, in: store).isEmpty)
+    #expect(settledAt("other", in: store) == now)
+  }
+
+  @Test(.dependencies) func settlingTheShownTaskAsksOnItsLayoutNotTheMainWindow() async throws {
+    confirmClose(.always)
+    let recorded = Recorded()
+    let store = try offScreenStore(recorded)
+
+    await store.send(.repositories(.settleTaskRequested(task)))
+    await store.finish()
+    await store.skipReceivedActions(strict: false)
+
+    #expect(store.state.alert == nil, "no second dialog")
+    #expect(store.state.terminals.layouts[id: task]?.alert != nil)
+  }
+
   // MARK: - Mark unread
 
   @Test(.dependencies) func markingATaskRowUnreadBadgesEveryAgentOfTheTask() async {

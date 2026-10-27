@@ -420,6 +420,8 @@ struct AppFeature {
     case confirmQuit
     case confirmQuitAndTerminate
     case confirmTerminateAllTerminalSessions
+    case confirmSettleTask(LayoutID)
+    case cancelSettleTask(LayoutID)
   }
 
   @Dependency(AnalyticsClient.self) private var analyticsClient
@@ -1715,6 +1717,14 @@ struct AppFeature {
         state.alert = nil
         return Self.cancelBranchMismatchResume(state: &state)
 
+      case .alert(.presented(.confirmSettleTask(let layoutID))):
+        state.alert = nil
+        return .send(.terminals(.layouts(.element(id: layoutID, action: .closeAllTabsConfirmed))))
+
+      case .alert(.presented(.cancelSettleTask(let layoutID))):
+        state.alert = nil
+        return Self.settleAdvanceEffect(closed: nil, cancelled: layoutID, state: &state)
+
       case .alert:
         return .none
 
@@ -2394,6 +2404,7 @@ struct AppFeature {
       // The confirmation too: it closes the tabs there are now, and a tab
       // opened while it waited was not there to mark at the request.
       case .terminals(.layouts(.element(let layoutID, .closeAllTabsRequested))),
+        .terminals(.layouts(.element(let layoutID, .closeAllTabsConfirmed))),
         .terminals(.layouts(.element(let layoutID, .alert(.presented(.confirmCloseAll))))):
         let ids = state.terminals.layouts[id: layoutID]?.layout.allContentIDs.map(\.rawValue) ?? []
         terminalClient.markUserCloseIntent(layoutID, Set(ids))
