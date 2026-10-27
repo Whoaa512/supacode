@@ -502,12 +502,23 @@ extension AppFeature {
     return .merge(
       .send(.repositories(.settleSession(primary))),
       sidebarSnapshotsEffect(state: state),
+      leaveShownTask(layoutID, state: state),
       .run { send in
         try await clock.sleep(for: .seconds(seconds))
         await send(.settleGraceExpired(layoutID))
       }
       .cancellable(id: SettleGraceCancelID.task(layoutID), cancelInFlight: true)
     )
+  }
+
+  /// The settled task leaves the screen at once, its tabs kept for an undo:
+  /// on to the next live task, or to no selection when there is none.
+  private static func leaveShownTask(_ layoutID: LayoutID, state: State) -> Effect<Action> {
+    guard state.shownTerminal?.layoutID == layoutID else { return .none }
+    guard nextLiveRow(after: .task(layoutID), outside: layoutID, state: state) != nil else {
+      return .send(.repositories(.selectWorktree(nil)))
+    }
+    return advanceEffect(after: .task(layoutID), outside: layoutID, state: state)
   }
 
   /// Re-derived at delivery: an undone, unsettled or removed task closes nothing.
@@ -748,6 +759,7 @@ extension AppFeature {
     // Behind another dialog a settle could neither ask nor be answered.
     guard state.alert == nil else { return .none }
     let currentID = focusedSessionRowID(state: state) ?? state.repositories.sessionSelection
+    let shownBefore = state.shownTerminal?.layoutID
     let settledTask: LayoutID?
     let settleEffect: Effect<Action>
     switch currentID {
@@ -761,6 +773,10 @@ extension AppFeature {
       return .none
     }
     guard let currentID else { return .none }
+    // A shown task settled under a grace window has already left the screen.
+    if let settledTask, state.pendingSettleCloses.contains(settledTask), settledTask == shownBefore {
+      return settleEffect
+    }
     // A task with tabs open may ask before closing; the advance follows the answer.
     if let settledTask, !state.pendingSettleCloses.contains(settledTask),
       state.terminals.layouts[id: settledTask]?.layout.allContentIDs.isEmpty == false

@@ -1116,7 +1116,7 @@ struct AppFeatureSessionsTaskSettleTests {
     #expect(settledAt("a", in: store) == nil)
     #expect(Set(surfaces(of: task, in: store)) == [primarySurface, secondSurface])
     #expect(recorded.closed.value.isEmpty)
-    #expect(Set(recorded.shown) == [task])
+    #expect(recorded.shown.last == task, "left for the next task, then brought back")
     #expect(store.state.repositories.sessionItems[id: .task(task)]?.lifecycle == .active)
   }
 
@@ -1208,6 +1208,75 @@ struct AppFeatureSessionsTaskSettleTests {
     #expect(Set(recorded.shown) == [otherTask])
     #expect(Set(surfaces(of: task, in: store)) == [primarySurface, secondSurface])
 
+    await clock.advance(by: .seconds(5))
+    await store.finish()
+  }
+
+  @Test(.dependencies) func settlingTheShownTaskUnderAGraceWindowLeavesTheScreenAtOnce() async throws {
+    let clock = TestClock()
+    let recorded = Recorded()
+    let store = graceStore(recorded, clock: clock)
+    try #require(store.state.shownTerminal?.layoutID == task)
+
+    await store.send(.repositories(.settleTaskRequested(task)))
+    await store.skipReceivedActions(strict: false)
+
+    #expect(store.state.shownTerminal?.layoutID == otherTask)
+    #expect(Set(surfaces(of: task, in: store)) == [primarySurface, secondSurface], "tabs kept for an undo")
+
+    await clock.advance(by: .seconds(2))
+    await store.send(.undoSettle)
+    await store.skipReceivedActions(strict: false)
+
+    #expect(store.state.shownTerminal?.layoutID == task)
+    #expect(Set(surfaces(of: task, in: store)) == [primarySurface, secondSurface])
+
+    await clock.advance(by: .seconds(10))
+    await store.finish()
+    await store.skipReceivedActions(strict: false)
+    #expect(recorded.closed.value.isEmpty)
+    #expect(Set(surfaces(of: task, in: store)) == [primarySurface, secondSurface])
+  }
+
+  @Test(.dependencies) func settlingTheOnlyShownTaskUnderAGraceWindowShowsNothing() async throws {
+    confirmClose(.always)
+    let clock = TestClock()
+    let recorded = Recorded()
+    var initial = state(second: live("b", pid: 12))
+    initial.terminals.layouts.remove(id: otherTask)
+    initial.terminals.directories[otherTask] = nil
+    initial.terminals.members[otherTask] = nil
+    initial.agentPresence.records[.init(agent: .pi, surfaceID: otherSurface)] = nil
+    let store = store(withRows(initial), recorded: recorded, clock: clock, settleGrace: 5)
+    try #require(store.state.shownTerminal?.layoutID == task)
+
+    await store.send(.repositories(.settleTaskRequested(task)))
+    await store.skipReceivedActions(strict: false)
+
+    #expect(store.state.shownTerminal == nil)
+    #expect(Set(surfaces(of: task, in: store)) == [primarySurface, secondSurface])
+
+    await clock.advance(by: .seconds(2))
+    await store.send(.undoSettle)
+    await store.skipReceivedActions(strict: false)
+
+    #expect(store.state.shownTerminal?.layoutID == task)
+    await clock.advance(by: .seconds(10))
+    await store.finish()
+    #expect(recorded.closed.value.isEmpty)
+  }
+
+  @Test(.dependencies) func settlingAnOffScreenTaskUnderAGraceWindowLeavesTheScreenAlone() async throws {
+    let clock = TestClock()
+    let recorded = Recorded()
+    let store = graceStore(recorded, clock: clock)
+    try #require(store.state.shownTerminal?.layoutID == task)
+
+    await store.send(.repositories(.settleTaskRequested(otherTask)))
+    await store.skipReceivedActions(strict: false)
+
+    #expect(store.state.shownTerminal?.layoutID == task)
+    #expect(recorded.shown.isEmpty)
     await clock.advance(by: .seconds(5))
     await store.finish()
   }
