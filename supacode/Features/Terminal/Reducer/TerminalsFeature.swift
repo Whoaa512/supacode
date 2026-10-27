@@ -250,6 +250,7 @@ struct TerminalsFeature {
 
       case .storedSessionsUnreadable:
         guard state.storedSessions == .pending else { return .none }
+        state.replayQueuedReplacements(where: { _ in true })
         state.storedSessions = .unreadable
         state.pendingMembership = []
         return sessionsChanged(Array(state.members.keys))
@@ -383,6 +384,7 @@ extension TerminalsFeature.State {
   /// from `members` while the stored sessions were pending, so the first
   /// read also returns every task the file does not hold yet.
   fileprivate mutating func loadStoredSessions(from file: TaskLayoutsFile) -> [LayoutID] {
+    if storedSessions == .pending { replayQueuedReplacements(where: { file.tasks[$0.persistenceKey] == nil }) }
     var unwritten =
       storedSessions == .pending
       ? members.filter { file.tasks[$0.key.persistenceKey] == nil }.map(\.key) : []
@@ -410,6 +412,18 @@ extension TerminalsFeature.State {
     guard !record.sessions.isEmpty else { return replacements(for: record.id, onto: runtime) }
     let replayed = TaskMembership.replaying(pendingMembership, for: record.id, onto: record.sessions)
     return replayed + runtime.filter { !replayed.contains($0) }
+  }
+
+  /// Applies queued replacements to the run's list of each task no stored
+  /// list will replay them onto, so neither session is lost.
+  fileprivate mutating func replayQueuedReplacements(where unstored: (LayoutID) -> Bool) {
+    let layoutIDs = Set(pendingMembership.compactMap { change -> LayoutID? in
+      guard case .replaced(let layoutID, _, _) = change, unstored(layoutID) else { return nil }
+      return layoutID
+    })
+    for layoutID in layoutIDs {
+      members[layoutID] = replacements(for: layoutID, onto: members[layoutID] ?? [])
+    }
   }
 
   private func replacements(for layoutID: LayoutID, onto members: [TaskMember]) -> [TaskMember] {

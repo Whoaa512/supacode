@@ -1424,6 +1424,25 @@ struct TerminalsFeatureTests {
     #expect(testStore.state.members[minted] == [.session(two), .session(one)])
   }
 
+  /// A replacement queued while the store is pending, on a task the run
+  /// knows nothing else about, survives a store that never names the task.
+  @Test(.dependencies, arguments: ["unreadable", "noRecord"])
+  func aQueuedReplacementSurvivesAStoreWithoutTheTask(_ outcome: String) async {
+    let minted = LayoutID(task: UUID())
+    let (one, two) = (SessionKey(harness: .pi, sessionID: "one"), SessionKey(harness: .pi, sessionID: "two"))
+    let testStore = TestStore(initialState: TerminalsFeature.State()) { TerminalsFeature() }
+    testStore.exhaustivity = .off
+
+    await testStore.send(.sessionReplaced(minted, old: one, new: two))
+    if outcome == "unreadable" {
+      await testStore.send(.storedSessionsUnreadable)
+    } else {
+      await testStore.send(.layoutsHydrated(Self.file([Self.task(LayoutID(task: UUID()), on: "/tmp/other")])))
+    }
+
+    #expect(testStore.state.members[minted] == [.session(two), .session(one)])
+  }
+
   @Test(.dependencies) func detachingATaskForgetsItsMembers() async {
     let minted = LayoutID(task: UUID())
     let kept = LayoutID(task: UUID())
