@@ -892,13 +892,19 @@ struct CommandPaletteFeature {
   static func taskSearchItems(from repositories: RepositoriesFeature.State, now: Date) -> [CommandPaletteItem] {
     let formatter = RelativeDateTimeFormatter()
     formatter.unitsStyle = .short
+    var ownerNamesByCwd: [String: [String]] = [:]
+    func subtitle(cwd: String, harness: SkillAgent?) -> String {
+      let owners = ownerNamesByCwd[cwd] ?? repositories.ownerNames(forSessionCwd: cwd)
+      ownerNamesByCwd[cwd] = owners
+      return taskSubtitle(cwd: cwd, harness: harness, ownerNames: owners)
+    }
     let activeIDs = repositories.sessionsSidebarStructure.sections.first { $0.id == .active }?.rowIDs ?? []
     let active = activeIDs.enumerated().compactMap { index, id -> CommandPaletteItem? in
       guard let row = repositories.sessionItems[id: id] else { return nil }
       return CommandPaletteItem(
         id: CommandPaletteItemID.selectTask(id),
         title: row.title,
-        subtitle: taskSubtitle(cwd: row.cwd, harness: row.harness, repositories: repositories),
+        subtitle: subtitle(cwd: row.cwd, harness: row.harness),
         kind: .selectTask(id),
         priorityTier: index,
         isCurrentWorktree: id == repositories.sessionSelection
@@ -909,7 +915,7 @@ struct CommandPaletteFeature {
       return CommandPaletteItem(
         id: CommandPaletteItemID.resumeTask(task.id),
         title: task.title,
-        subtitle: "\(taskSubtitle(cwd: task.cwd, harness: task.harness, repositories: repositories)) · Settled \(ago)",
+        subtitle: "\(subtitle(cwd: task.cwd, harness: task.harness)) · Settled \(ago)",
         kind: .resumeTask(task.id),
         priorityTier: active.count + index
       )
@@ -920,11 +926,9 @@ struct CommandPaletteFeature {
   /// `repo · worktree · dir · Agent`, each part once: a task in a
   /// subdirectory, or on a worktree named after its branch, is found by
   /// the repository and worktree it belongs to, not only by its cwd.
-  private static func taskSubtitle(cwd: String, harness: SkillAgent?, repositories: RepositoriesFeature.State)
-    -> String
-  {
+  private static func taskSubtitle(cwd: String, harness: SkillAgent?, ownerNames: [String]) -> String {
     let directory = URL(fileURLWithPath: cwd).lastPathComponent
-    var parts = repositories.ownerNames(forSessionCwd: cwd).filter { $0 != directory }
+    var parts = ownerNames.filter { $0 != directory }
     parts.append(directory)
     if let harness { parts.append(harness.displayName) }
     return parts.joined(separator: " · ")
