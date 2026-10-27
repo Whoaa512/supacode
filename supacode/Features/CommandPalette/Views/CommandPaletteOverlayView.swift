@@ -9,6 +9,7 @@ private nonisolated let paletteRankLogger = SupaLogger("CommandPalette")
 struct CommandPaletteOverlayView: View {
   @Bindable var store: StoreOf<CommandPaletteFeature>
   let items: [CommandPaletteItem]
+  var onRowsChange: ([CommandPaletteItem]) -> Void = { _ in }
   @FocusState private var isQueryFocused: Bool
   @State private var hoveredID: CommandPaletteItem.ID?
   @State private var filteredItems: [CommandPaletteItem] = []
@@ -148,6 +149,7 @@ struct CommandPaletteOverlayView: View {
     paletteRankLogger.debug(
       "ranked \(items.count) candidates -> \(updatedItems.count) rows in \(ContinuousClock.now - start)")
     filteredItems = updatedItems
+    onRowsChange(updatedItems)
     return updatedItems
   }
 }

@@ -878,6 +878,10 @@ struct CommandPaletteFeature {
   /// query ranks every settled task.
   static let taskSearchSettledLimit = 30
 
+  /// How many ⌘P rows a query shows. Every candidate is still ranked; only
+  /// the best this many reach the list, which is all anyone scrolls through.
+  static let taskSearchResultLimit = 100
+
   /// The query prefix that turns the ⌘P search into the worktree switcher.
   static let taskSearchWorktreePrefix = "w:"
 
@@ -951,7 +955,8 @@ struct CommandPaletteFeature {
     guard !query.isEmpty else {
       return ranked(active, "") + ranked(settled, "").prefix(taskSearchSettledLimit)
     }
-    return ranked(active, query) + ranked(settled, query) + ranked(worktrees, query)
+    let rows = ranked(active, query) + ranked(settled, query) + ranked(worktrees, query)
+    return Array(rows.prefix(taskSearchResultLimit))
   }
 
   /// The "Rename Branch" action for the selected git worktree, or `nil` when the

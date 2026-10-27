@@ -80,6 +80,9 @@ struct CommandPalettePanelHost: NSViewRepresentable {
 final class CommandPalettePanelHostView: NSView {
   private var store: StoreOf<CommandPaletteFeature>
   private var items: [CommandPaletteItem] = []
+  /// The rows the overlay last ranked, so keyboard shortcuts index into what
+  /// is on screen without ranking every candidate again.
+  private var visibleRows: [CommandPaletteItem] = []
   private var panel: CommandPalettePanel?
   private var hostingView: NSHostingView<CommandPaletteOverlayView>?
   /// Surface the live hosting view was built for. A surface change has to rebuild the tree
@@ -120,7 +123,7 @@ final class CommandPalettePanelHostView: NSView {
     // Already shown on the same surface: refresh content only, preserving the in-flight
     // query, selection, and query-field focus against a background items refresh.
     if let hostingView, !Self.requiresFreshHostingView(hosted: hostedSurface, mode: store.mode) {
-      hostingView.rootView = CommandPaletteOverlayView(store: store, items: items)
+      hostingView.rootView = CommandPaletteOverlayView(store: store, items: items, onRowsChange: rowsChanged)
       return
     }
     showPanel(items: items)
@@ -160,11 +163,12 @@ final class CommandPalettePanelHostView: NSView {
     // observer.
     guard let anchorWindow = (NSApp.keyWindow as? PaneWindow) ?? window else { return }
     let panel = self.panel ?? makePanel()
+    visibleRows = []
     // Fresh hosting view on every present so `CommandPaletteOverlayView.task`
     // re-runs and re-asserts first responder on the query field. The panel and
     // its observer are reused, but `orderOut` alone never re-fires the task.
     let hostingView = NSHostingView(
-      rootView: CommandPaletteOverlayView(store: store, items: items)
+      rootView: CommandPaletteOverlayView(store: store, items: items, onRowsChange: rowsChanged)
     )
     // Fill to the top edge: the titled window's hidden titlebar would otherwise
     // inset the content via the safe area, leaving a gap above the search field.
@@ -368,18 +372,12 @@ final class CommandPalettePanelHostView: NSView {
     }
   }
 
-  private func filteredPaletteItems() -> [CommandPaletteItem] {
-    CommandPaletteFeature.filterItems(
-      items: items,
-      query: store.query,
-      mode: store.mode,
-      recencyByID: store.recencyByItemID,
-      now: .now
-    )
+  private var rowsChanged: ([CommandPaletteItem]) -> Void {
+    { [weak self] rows in self?.visibleRows = rows }
   }
 
   private func activatePaletteItem(at index: Int) {
-    let filtered = filteredPaletteItems()
+    let filtered = visibleRows
     guard filtered.indices.contains(index - 1) else {
       NSSound.beep()
       return
@@ -388,7 +386,7 @@ final class CommandPalettePanelHostView: NSView {
   }
 
   private func movePaletteSelection(up: Bool) {
-    store.send(.moveSelection(up ? .upSelection : .downSelection, itemsCount: filteredPaletteItems().count))
+    store.send(.moveSelection(up ? .upSelection : .downSelection, itemsCount: visibleRows.count))
   }
 
   private func removeKeyMonitor() {

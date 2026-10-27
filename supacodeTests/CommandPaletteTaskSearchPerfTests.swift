@@ -27,6 +27,6 @@ struct CommandPaletteTaskSearchPerfTests {
       }
     }
     SupaLogger("Perf").debug(" taskSearch 4 keystrokes over \(items.count) items: \(elapsed), last rows \(rows.count)")
-    #expect(!rows.isEmpty)
+    #expect(rows.count == CommandPaletteFeature.taskSearchResultLimit, "only the best matches reach the list")
   }
 }
