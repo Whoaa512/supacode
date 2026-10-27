@@ -944,9 +944,10 @@ struct CommandPaletteFeature {
     let worktrees = items.filter { $0.kind.isWorktreeSelect }
     let active = items.filter { $0.kind.isSelectTask }
     let settled = items.filter { $0.kind.isResumeTask }
-    func ranked(_ group: [CommandPaletteItem], _ query: String) -> [CommandPaletteItem] {
+    func ranked(_ group: [CommandPaletteItem], _ query: String, limit: Int? = nil) -> [CommandPaletteItem] {
       guard !query.isEmpty else { return prioritizeItems(items: group, recencyByID: recencyByID, now: now) }
-      return CommandPaletteFuzzyScorer(query: query, recencyByID: recencyByID, now: now).rankedItems(from: group)
+      return CommandPaletteFuzzyScorer(query: query, recencyByID: recencyByID, now: now)
+        .rankedItems(from: group, limit: limit)
     }
     if query.lowercased().hasPrefix(taskSearchWorktreePrefix) {
       let rest = query.dropFirst(taskSearchWorktreePrefix.count).trimmingCharacters(in: .whitespaces)
@@ -955,7 +956,9 @@ struct CommandPaletteFeature {
     guard !query.isEmpty else {
       return ranked(active, "") + ranked(settled, "").prefix(taskSearchSettledLimit)
     }
-    let rows = ranked(active, query) + ranked(settled, query) + ranked(worktrees, query)
+    let limit = taskSearchResultLimit
+    let rows = ranked(active, query, limit: limit) + ranked(settled, query, limit: limit)
+      + ranked(worktrees, query, limit: limit)
     return Array(rows.prefix(taskSearchResultLimit))
   }
 
@@ -1995,8 +1998,36 @@ private struct CommandPaletteFuzzyScorer {
   }
 
   func rankedItems(from items: [CommandPaletteItem]) -> [CommandPaletteItem] {
-    let scored = items.enumerated().compactMap { index, item in scoredItem(item, index: index) }
-    return scored.sorted { compare($0, $1) < 0 }.map(\.item)
+    rankedItems(from: items, limit: nil)
+  }
+
+  /// The best `limit` matches in order, or all of them when `limit` is nil.
+  /// A capped list keeps only the current best `limit` while scanning, so a
+  /// broad query over thousands of rows never sorts the ones that can't show.
+  func rankedItems(from items: [CommandPaletteItem], limit: Int?) -> [CommandPaletteItem] {
+    var best: [ScoredItem] = []
+    for (index, item) in items.enumerated() {
+      guard let scored = scoredItem(item, index: index) else { continue }
+      guard let limit else {
+        best.append(scored)
+        continue
+      }
+      if best.count == limit, let last = best.last, compare(scored, last) >= 0 { continue }
+      best.insert(scored, at: insertionIndex(of: scored, in: best))
+      if best.count > limit { best.removeLast() }
+    }
+    if limit == nil { best.sort { compare($0, $1) < 0 } }
+    return best.map(\.item)
+  }
+
+  private func insertionIndex(of scored: ScoredItem, in sorted: [ScoredItem]) -> Int {
+    var low = 0
+    var high = sorted.count
+    while low < high {
+      let mid = (low + high) / 2
+      if compare(sorted[mid], scored) <= 0 { low = mid + 1 } else { high = mid }
+    }
+    return low
   }
 
   private func scoredItem(_ item: CommandPaletteItem, index: Int) -> ScoredItem? {

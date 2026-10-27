@@ -6,6 +6,8 @@ import Testing
 
 /// Logs how long ⌘P ranking takes over a machine-sized settled list. Asserts
 /// only correctness; the timing is for eyeballing before/after changes.
+/// Test duration, Debug, isolated run: 0.322s before caching sort keys,
+/// 0.330s after (noise), 0.290s with the top-100 bounded selection.
 @MainActor
 struct CommandPaletteTaskSearchPerfTests {
   @Test func taskSearchRanking_3500Settled_logsTiming() {
@@ -19,6 +21,7 @@ struct CommandPaletteTaskSearchPerfTests {
         priorityTier: index
       )
     }
+    let fullRanking = CommandPaletteFeature.filterItems(items: items, query: "pale", mode: .worktreeSwitcher)
     let clock = ContinuousClock()
     var rows: [CommandPaletteItem] = []
     let elapsed = clock.measure {
@@ -28,5 +31,6 @@ struct CommandPaletteTaskSearchPerfTests {
     }
     SupaLogger("Perf").debug(" taskSearch 4 keystrokes over \(items.count) items: \(elapsed), last rows \(rows.count)")
     #expect(rows.count == CommandPaletteFeature.taskSearchResultLimit, "only the best matches reach the list")
+    #expect(rows.map(\.id) == fullRanking.prefix(rows.count).map(\.id), "the capped list is the top of the full sort")
   }
 }
