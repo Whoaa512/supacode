@@ -133,14 +133,18 @@ struct AppFeatureSessionsTaskSettleTests {
 
   private func store(
     _ initial: AppFeature.State, recorded: Recorded,
-    isDescendant: @escaping @Sendable (pid_t, pid_t) -> Bool = { _, _ in false }
+    isDescendant: @escaping @Sendable (pid_t, pid_t) -> Bool = { _, _ in false },
+    clock: any Clock<Duration> = ImmediateClock(),
+    settleGrace: Int = 0
   ) -> TestStoreOf<AppFeature> {
+    @Shared(.settingsFile) var settingsFile
+    $settingsFile.withLock { $0.global.settleGraceSeconds = settleGrace }
     let store = TestStore(initialState: initial) {
       AppFeature()
     } withDependencies: {
       $0.date.now = now
       $0.uuid = .incrementing
-      $0.continuousClock = ImmediateClock()
+      $0.continuousClock = clock
       $0.terminalClient.send = { command in recorded.commands.withValue { $0.append(command) } }
       $0.terminalClient.focusSurface = { layoutID, _, _, surfaceID in
         recorded.focused.withValue { $0.append(layoutID) }
@@ -1057,6 +1061,95 @@ struct AppFeatureSessionsTaskSettleTests {
     await store.finish()
     await store.skipReceivedActions(strict: false)
     #expect(store.state.repositories.sessionItems[id: .task(task)]?.status == .idle)
+  }
+
+  // MARK: - Settle undo window
+
+  private func graceStore(_ recorded: Recorded, clock: TestClock<Duration>, selecting: Bool = false)
+    -> TestStoreOf<AppFeature>
+  {
+    confirmClose(.always)
+    var initial = state(second: live("b", pid: 12))
+    if selecting { initial.repositories.sessionSelection = .task(task) }
+    return store(initial, recorded: recorded, clock: clock, settleGrace: 5)
+  }
+
+  @Test(.dependencies) func settlingWithAGraceWindowMarksAtOnceAndClosesWhenItPasses() async {
+    let clock = TestClock()
+    let recorded = Recorded()
+    let store = graceStore(recorded, clock: clock)
+
+    await store.send(.repositories(.settleTaskRequested(task)))
+    await store.skipReceivedActions(strict: false)
+
+    #expect(settledAt("a", in: store) == now)
+    #expect(store.state.pendingSettleCloses == [task])
+    #expect(store.state.alert == nil && store.state.terminals.layouts[id: task]?.alert == nil, "undo is the confirmation")
+    #expect(Set(surfaces(of: task, in: store)) == [primarySurface, secondSurface])
+    #expect(!store.state.repositories.sessionsSidebarStructure.liveIDs.contains(.task(task)), "reads as settled")
+
+    await clock.advance(by: .seconds(5))
+    await store.finish()
+    await store.skipReceivedActions(strict: false)
+
+    #expect(store.state.pendingSettleCloses.isEmpty)
+    #expect(surfaces(of: task, in: store).isEmpty)
+    #expect(recorded.closed.value == [primarySurface, secondSurface])
+    #expect(surfaces(of: otherTask, in: store) == [otherSurface])
+  }
+
+  @Test(.dependencies) func undoingInsideTheGraceWindowRevivesTheTaskAndClosesNothing() async {
+    let clock = TestClock()
+    let recorded = Recorded()
+    let store = graceStore(recorded, clock: clock)
+
+    await store.send(.repositories(.settleTaskRequested(task)))
+    await store.skipReceivedActions(strict: false)
+    await clock.advance(by: .seconds(3))
+    await store.send(.undoSettle)
+    await clock.advance(by: .seconds(10))
+    await store.finish()
+    await store.skipReceivedActions(strict: false)
+
+    #expect(store.state.pendingSettleCloses.isEmpty)
+    #expect(settledAt("a", in: store) == nil)
+    #expect(Set(surfaces(of: task, in: store)) == [primarySurface, secondSurface])
+    #expect(recorded.closed.value.isEmpty)
+    #expect(Set(recorded.shown) == [task])
+    #expect(store.state.repositories.sessionItems[id: .task(task)]?.lifecycle == .active)
+  }
+
+  @Test(.dependencies) func activatingAPendingRowIsAnUndo() async {
+    let clock = TestClock()
+    let recorded = Recorded()
+    let store = graceStore(recorded, clock: clock)
+
+    await store.send(.repositories(.settleTaskRequested(task)))
+    await store.skipReceivedActions(strict: false)
+    await store.send(.activateTask(.task(task)))
+    await clock.advance(by: .seconds(10))
+    await store.finish()
+    await store.skipReceivedActions(strict: false)
+
+    #expect(store.state.pendingSettleCloses.isEmpty)
+    #expect(settledAt("a", in: store) == nil)
+    #expect(Set(surfaces(of: task, in: store)) == [primarySurface, secondSurface])
+  }
+
+  @Test(.dependencies) func settleAndAdvanceMovesOnAtOnceUnderAGraceWindow() async {
+    let clock = TestClock()
+    let recorded = Recorded()
+    let store = graceStore(recorded, clock: clock, selecting: true)
+
+    await store.send(.settleSessionAndAdvance)
+    await store.skipReceivedActions(strict: false)
+
+    #expect(store.state.pendingSettleAdvance == nil)
+    #expect(Set(recorded.shown) == [otherTask])
+    #expect(Set(surfaces(of: task, in: store)) == [primarySurface, secondSurface])
+
+    await clock.advance(by: .seconds(5))
+    await store.finish()
   }
 
   // MARK: - Settle and advance

@@ -2,6 +2,10 @@ import ComposableArchitecture
 import Foundation
 import SupacodeSettingsShared
 
+private nonisolated enum SettleGraceCancelID: Hashable, Sendable {
+  case task(LayoutID)
+}
+
 struct PendingSessionLaunch: Equatable {
   let key: SessionKey
   let cwd: URL
@@ -237,11 +241,12 @@ extension AppFeature {
         {
           effects.append(.send(.repositories(.sessionsLiveKeysChanged(keys, hasUnresolvedLivePresence: unresolved))))
         }
-        let snapshots = Self.sessionSnapshots(state: state, index: index)
+        let shownTasks = Self.sidebarTasks(tasks, state: state)
+        let snapshots = Self.sessionSnapshots(state: state, index: Self.surfaceIndex(tasks: shownTasks))
         if snapshots != state.repositories.sessionSnapshots {
           effects.append(.send(.repositories(.sessionSnapshotsChanged(snapshots))))
         }
-        let taskRows = Self.taskSnapshots(tasks: tasks)
+        let taskRows = Self.taskSnapshots(tasks: shownTasks)
         if taskRows != state.repositories.taskSnapshots {
           effects.append(.send(.repositories(.taskSnapshotsChanged(taskRows))))
         }
@@ -286,6 +291,9 @@ extension AppFeature {
         return .send(.detachTab(source, tabID: tabID))
 
       case .repositories(.delegate(.resumeSession(let key, let task))):
+        if let pending = task ?? Self.taskLed(by: key, state: state), state.pendingSettleCloses.contains(pending) {
+          return Self.undoSettle(pending, state: &state)
+        }
         return Self.handleResumeSession(key, task: task, state: &state)
 
       case .resumeBranchProbeCompleted(let requestID, let currentBranch):
@@ -466,12 +474,82 @@ extension AppFeature {
       guard let primary = primarySession(of: layoutID, state: state) else { return .none }
       return .send(.repositories(.settleSession(primary)))
     }
+    let grace = settleGraceSeconds
+    if grace > 0, let primary = primarySession(of: layoutID, state: state) {
+      return settleWithGrace(layoutID, primary: primary, seconds: grace, state: &state)
+    }
     guard layoutID != state.shownTerminal?.layoutID, offScreenSettleNeedsConfirmation else {
       return .send(.terminals(.layouts(.element(id: layoutID, action: .closeAllTabsRequested))))
     }
     guard state.alert == nil else { return .none }
     state.alert = settleConfirmationAlert(layoutID, tabCount: layout.layout.allContentIDs.count)
     return .none
+  }
+
+  private static var settleGraceSeconds: Int {
+    @Shared(.settingsFile) var settingsFile: SettingsFile
+    return settingsFile.global.settleGraceSeconds
+  }
+
+  /// The undo window is the confirmation: the primary is marked and the row
+  /// hidden now, the tabs close only once the window passes without an undo.
+  private static func settleWithGrace(
+    _ layoutID: LayoutID, primary: SessionKey, seconds: Int, state: inout State
+  ) -> Effect<Action> {
+    @Dependency(\.continuousClock) var clock
+    state.pendingSettleCloses.removeAll { $0 == layoutID }
+    state.pendingSettleCloses.append(layoutID)
+    return .merge(
+      .send(.repositories(.settleSession(primary))),
+      sidebarSnapshotsEffect(state: state),
+      .run { send in
+        try await clock.sleep(for: .seconds(seconds))
+        await send(.settleGraceExpired(layoutID))
+      }
+      .cancellable(id: SettleGraceCancelID.task(layoutID), cancelInFlight: true)
+    )
+  }
+
+  /// Re-derived at delivery: an undone or removed task closes nothing.
+  static func settleGraceExpired(_ layoutID: LayoutID, state: inout State) -> Effect<Action> {
+    guard state.pendingSettleCloses.contains(layoutID) else { return .none }
+    state.pendingSettleCloses.removeAll { $0 == layoutID }
+    guard state.terminals.layouts[id: layoutID] != nil else { return .none }
+    return .send(.terminals(.layouts(.element(id: layoutID, action: .closeAllTabsConfirmed))))
+  }
+
+  static func undoSettle(_ layoutID: LayoutID, state: inout State) -> Effect<Action> {
+    state.pendingSettleCloses.removeAll { $0 == layoutID }
+    var effects: [Effect<Action>] = [.cancel(id: SettleGraceCancelID.task(layoutID))]
+    if let primary = primarySession(of: layoutID, state: state) {
+      effects.append(.send(.repositories(.unsettleSession(primary))))
+    }
+    effects.append(sidebarSnapshotsEffect(state: state))
+    if let directoryID = state.terminals.directories[layoutID]?.worktreeID ?? state.worktree(forLayout: layoutID)?.id {
+      effects.append(focusTask(layoutID, directoryID: directoryID, state: state))
+    }
+    return .concatenate(effects)
+  }
+
+  /// A task inside its undo window is hidden from the sidebar's live rows so
+  /// it reads as settled while its tabs are still open.
+  static func sidebarTasks(_ tasks: [TaskEntry], state: State) -> [TaskEntry] {
+    guard !state.pendingSettleCloses.isEmpty else { return tasks }
+    return tasks.filter { !state.pendingSettleCloses.contains($0.layoutID) }
+  }
+
+  private static func sidebarSnapshotsEffect(state: State) -> Effect<Action> {
+    let tasks = sidebarTasks(taskEntries(state: state), state: state)
+    let snapshots = sessionSnapshots(state: state, index: surfaceIndex(tasks: tasks))
+    let taskRows = taskSnapshots(tasks: tasks)
+    var effects: [Effect<Action>] = []
+    if snapshots != state.repositories.sessionSnapshots {
+      effects.append(.send(.repositories(.sessionSnapshotsChanged(snapshots))))
+    }
+    if taskRows != state.repositories.taskSnapshots {
+      effects.append(.send(.repositories(.taskSnapshotsChanged(taskRows))))
+    }
+    return .concatenate(effects)
   }
 
   /// Busyness lives on the content runtime, out of the app's reach, so
@@ -667,7 +745,9 @@ extension AppFeature {
     }
     guard let currentID else { return .none }
     // A task with tabs open may ask before closing; the advance follows the answer.
-    if let settledTask, state.terminals.layouts[id: settledTask]?.layout.allContentIDs.isEmpty == false {
+    if let settledTask, !state.pendingSettleCloses.contains(settledTask),
+      state.terminals.layouts[id: settledTask]?.layout.allContentIDs.isEmpty == false
+    {
       state.pendingSettleAdvance = currentID
       return settleEffect
     }
@@ -755,6 +835,9 @@ extension AppFeature {
   /// otherwise the row's own activation does the rest, so a task that is
   /// running by now is focused, not started twice.
   static func handleActivateTask(_ rowID: SessionRowID, state: inout State) -> Effect<Action> {
+    if case .task(let layoutID) = rowID, state.pendingSettleCloses.contains(layoutID) {
+      return undoSettle(layoutID, state: &state)
+    }
     guard state.repositories.sessionItems[id: rowID] != nil else {
       repositoriesLogger.warning("Activate task: \(rowID.sortKey) has no row")
       return .none

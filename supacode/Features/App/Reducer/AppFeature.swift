@@ -205,6 +205,9 @@ struct AppFeature {
     /// waits until the tabs are gone, so a close confirmation is seen where
     /// it was asked; a cancelled one advances nowhere.
     var pendingSettleAdvance: SessionRowID?
+    /// Tasks settled inside the undo window, oldest first: marked settled and
+    /// hidden from the sidebar, their tabs still open until the window ends.
+    var pendingSettleCloses: [LayoutID] = []
     /// The session an agent last ended on a surface that is still open, so
     /// the next session it reports there is known to replace that one.
     var endedSessions: [AgentPresenceFeature.PresenceKey: SessionKey] = [:]
@@ -364,6 +367,10 @@ struct AppFeature {
     /// its primary. Carries the row id only; the row is looked up again here.
     case activateTask(SessionRowID)
     case resumeMostRecentlySettledTask
+    /// Brings back the most recent task still inside its settle undo window.
+    case undoSettle
+    /// A settle's undo window ran out: its tabs close now if the task is still pending.
+    case settleGraceExpired(LayoutID)
     case renameSelectedTerminalTab
     case toggleWindowModeForFocusedPane
     case toggleSplitZoom
@@ -1242,6 +1249,13 @@ struct AppFeature {
 
       case .activateTask(let rowID):
         return Self.handleActivateTask(rowID, state: &state)
+
+      case .undoSettle:
+        guard let layoutID = state.pendingSettleCloses.last else { return .none }
+        return Self.undoSettle(layoutID, state: &state)
+
+      case .settleGraceExpired(let layoutID):
+        return Self.settleGraceExpired(layoutID, state: &state)
 
       case .resumeMostRecentlySettledTask:
         guard let task = state.repositories.recentlySettledTasks(limit: 1).first else { return .none }

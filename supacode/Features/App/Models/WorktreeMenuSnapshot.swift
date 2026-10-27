@@ -133,7 +133,7 @@ extension AppFeature.Action {
       .requestTerminateAllTerminalSessions, .newTerminal, .newSession, .newSessionInDirectory, .newTask,
       .mergeTask, .detachTab, .detachFocusedTab,
       .newSessionDirectorySelected, .settleSessionAndAdvance, .unsettleCurrentSession,
-      .nextSessionNeedsMe, .activateTask, .resumeMostRecentlySettledTask,
+      .nextSessionNeedsMe, .activateTask, .resumeMostRecentlySettledTask, .undoSettle, .settleGraceExpired,
       .renameSelectedTerminalTab,
       .selectTerminalTabAtIndex, .selectNextTerminalTab, .selectPreviousTerminalTab,
       .splitTerminal, .toggleWindowModeForFocusedPane, .toggleSplitZoom,
