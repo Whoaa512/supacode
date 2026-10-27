@@ -1968,8 +1968,18 @@ struct AppFeature {
       #if DEBUG
         case .upstreamUpdate(.openInSupacode):
           guard let repoPath = state.upstreamUpdate.status?.repositoryPath else { return .none }
-          let repoURL = URL(fileURLWithPath: repoPath)
-          return .send(.repositories(.openRepositories([repoURL])))
+          let worktreeID = state.resolveWorktreeID(WorktreeID(repoPath))
+          // The fork repo is not in the sidebar yet: add it, the user can rerun from the banner.
+          guard state.repositories.worktree(for: worktreeID) != nil else {
+            return .send(.repositories(.openRepositories([URL(fileURLWithPath: repoPath)])))
+          }
+          let input = "pi \"/skill:upstream-ports check upstream and port what's useful\""
+          return handleWorktreeDeeplink(
+            worktreeID: worktreeID,
+            action: .tabNew(input: input, id: nil, title: "upstream ports"),
+            state: &state,
+            bypassConfirmation: true
+          )
 
         case .upstreamUpdate:
           return .none
