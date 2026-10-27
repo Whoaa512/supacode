@@ -618,19 +618,17 @@ extension RepositoriesFeature.State {
       var title: String
       var cwd: String
     }
-    var activeTasks: [Match: LayoutID] = [:]
+    var activeTasks: [Match: [LayoutID]] = [:]
     for draft in drafts where draft.lifecycle == .active {
       guard case .task(let layoutID) = draft.id else { continue }
-      activeTasks[Match(title: draft.title, cwd: draft.cwd)] = layoutID
+      activeTasks[Match(title: draft.title, cwd: draft.cwd), default: []].append(layoutID)
     }
     guard !activeTasks.isEmpty else { return }
     for draft in drafts where draft.lifecycle == .settled {
       guard case .implicit(let key) = draft.id,
-        let layoutID = activeTasks[Match(title: draft.title, cwd: draft.cwd)]
+        let layoutIDs = activeTasks[Match(title: draft.title, cwd: draft.cwd)]
       else { continue }
-      let members = taskSessions[layoutID] ?? []
-      Self.sidebarLogger.warning(
-        "Settled session \(key) shares title and cwd with active task \(layoutID) but is not a member: \(members)")
+      Self.sidebarLogger.warning("Suspected replacement orphan \(key): same title and cwd as active tasks \(layoutIDs)")
     }
   }
 

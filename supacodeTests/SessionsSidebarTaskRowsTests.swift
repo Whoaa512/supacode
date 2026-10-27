@@ -162,7 +162,12 @@ struct SessionsSidebarTaskRowsTests {
     #expect(Set(rebuilt(state).sessionItems.ids) == [.task(taskA), .implicit(key("old"))], "the old shape")
 
     state.taskSessions = [taskA: [key("new"), key("old")]]
-    #expect(rebuilt(state).sessionItems.map(\.id) == [.task(taskA)])
+    state.sessionSelection = .task(taskA)
+    state = rebuilt(state)
+    #expect(state.sessionItems.map(\.id) == [.task(taskA)])
+    let subRows = state.sessionsSidebarStructure.subRows
+    #expect(subRows.map(\.id) == [.session(key("new")), .session(key("old"))])
+    #expect(subRows.map(\.isDormant) == [false, true])
   }
 
   @Test(.dependencies) func shellOnlyTaskIsTitledByItsDirectoryAndHasNoSession() {
