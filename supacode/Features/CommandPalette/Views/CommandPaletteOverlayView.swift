@@ -246,7 +246,7 @@ private struct CommandPaletteList: View {
     // constant size; the host window is not resized while it is displayed.
     ScrollViewReader { proxy in
       ScrollView {
-        VStack(alignment: .leading, spacing: 4) {
+        LazyVStack(alignment: .leading, spacing: 4) {
           ForEach(Array(rows.enumerated()), id: \.1.id) { index, row in
             CommandPaletteRowView(
               row: row,
