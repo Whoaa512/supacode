@@ -4,6 +4,8 @@ import Foundation
 import SupacodeSettingsShared
 import SwiftUI
 
+private nonisolated let paletteRankLogger = SupaLogger("CommandPalette")
+
 struct CommandPaletteOverlayView: View {
   @Bindable var store: StoreOf<CommandPaletteFeature>
   let items: [CommandPaletteItem]
@@ -135,6 +137,7 @@ struct CommandPaletteOverlayView: View {
 
   private func refreshFilteredItems(items: [CommandPaletteItem]) -> [CommandPaletteItem] {
     let now = Date.now
+    let start = ContinuousClock.now
     let updatedItems = CommandPaletteFeature.filterItems(
       items: items,
       query: store.query,
@@ -142,6 +145,8 @@ struct CommandPaletteOverlayView: View {
       recencyByID: store.recencyByItemID,
       now: now,
     )
+    paletteRankLogger.debug(
+      "ranked \(items.count) candidates -> \(updatedItems.count) rows in \(ContinuousClock.now - start)")
     filteredItems = updatedItems
     return updatedItems
   }

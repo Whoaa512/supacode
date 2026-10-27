@@ -1100,7 +1100,10 @@ struct CommandPaletteFeature {
         now: now
       )
     case .taskSearch:
-      return taskSearchItems(from: repositories, now: now) + worktreeSwitcherItems(from: repositories)
+      let start = ContinuousClock.now
+      let items = taskSearchItems(from: repositories, now: now) + worktreeSwitcherItems(from: repositories)
+      taskSearchLogger.debug("built \(items.count) task search items in \(ContinuousClock.now - start)")
+      return items
     case .worktreeSwitcher:
       return worktreeSwitcherItems(from: repositories)
     case .branchSearch:
@@ -1890,6 +1893,8 @@ private func saveRecency(_ recencyByItemID: [CommandPaletteItem.ID: TimeInterval
     $0 = recencyByItemID
   }
 }
+
+private nonisolated let taskSearchLogger = SupaLogger("CommandPalette")
 
 private struct CommandPaletteFuzzyScorer {
   private struct PreparedQueryPiece {
