@@ -1153,6 +1153,49 @@ struct AppFeatureSessionsTaskSettleTests {
     #expect(Set(surfaces(of: task, in: store)) == [primarySurface, secondSurface])
   }
 
+  @Test(.dependencies, arguments: ["deeplink", "sidebar"])
+  func unsettlingThePrimaryInsideTheGraceWindowClosesNothing(path: String) async {
+    let clock = TestClock()
+    let recorded = Recorded()
+    let store = graceStore(recorded, clock: clock)
+
+    await store.send(.repositories(.settleTaskRequested(task)))
+    await store.skipReceivedActions(strict: false)
+    await clock.advance(by: .seconds(2))
+    if path == "deeplink" {
+      await store.send(.deeplink(.session(key: key("a"), action: .unsettle)))
+    } else {
+      await store.send(.repositories(.unsettleSession(key("a"))))
+    }
+    await store.skipReceivedActions(strict: false)
+    #expect(settledAt("a", in: store) == nil)
+    await clock.advance(by: .seconds(10))
+    await store.finish()
+    await store.skipReceivedActions(strict: false)
+
+    #expect(store.state.pendingSettleCloses.isEmpty)
+    #expect(Set(surfaces(of: task, in: store)) == [primarySurface, secondSurface])
+    #expect(recorded.closed.value.isEmpty)
+  }
+
+  @Test(.dependencies) func theGraceWindowPassingAfterTheLayoutWentClosesNothing() async {
+    let clock = TestClock()
+    let recorded = Recorded()
+    let store = graceStore(recorded, clock: clock)
+
+    await store.send(.repositories(.settleTaskRequested(task)))
+    await store.skipReceivedActions(strict: false)
+    await store.send(.terminals(.detachLayout(worktreeID: task)))
+    await store.skipReceivedActions(strict: false)
+    await clock.advance(by: .seconds(10))
+    await store.finish()
+    await store.skipReceivedActions(strict: false)
+
+    #expect(store.state.pendingSettleCloses.isEmpty)
+    #expect(store.state.terminals.layouts[id: task] == nil, "nothing hosts it again")
+    #expect(recorded.closed.value.isEmpty)
+  }
+
   @Test(.dependencies) func settleAndAdvanceMovesOnAtOnceUnderAGraceWindow() async {
     let clock = TestClock()
     let recorded = Recorded()

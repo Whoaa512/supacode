@@ -510,17 +510,34 @@ extension AppFeature {
     )
   }
 
-  /// Re-derived at delivery: an undone or removed task closes nothing.
+  /// Re-derived at delivery: an undone, unsettled or removed task closes nothing.
   static func settleGraceExpired(_ layoutID: LayoutID, state: inout State) -> Effect<Action> {
     guard state.pendingSettleCloses.contains(layoutID) else { return .none }
     state.pendingSettleCloses.removeAll { $0 == layoutID }
-    guard state.terminals.layouts[id: layoutID] != nil else { return .none }
+    guard state.terminals.layouts[id: layoutID] != nil, isTaskSettled(layoutID, state: state) else { return .none }
     return .send(.terminals(.layouts(.element(id: layoutID, action: .closeAllTabsConfirmed))))
   }
 
-  static func undoSettle(_ layoutID: LayoutID, state: inout State) -> Effect<Action> {
+  static func cancelSettleGrace(_ layoutID: LayoutID, state: inout State) -> Effect<Action> {
     state.pendingSettleCloses.removeAll { $0 == layoutID }
-    var effects: [Effect<Action>] = [.cancel(id: SettleGraceCancelID.task(layoutID))]
+    return .cancel(id: SettleGraceCancelID.task(layoutID))
+  }
+
+  /// Unsettling a session also ends the undo window of the task it leads, so
+  /// its tabs stay open.
+  static func unsettleSession(_ key: SessionKey, state: inout State) -> Effect<Action> {
+    guard let layoutID = taskLed(by: key, state: state), state.pendingSettleCloses.contains(layoutID) else {
+      return .send(.repositories(.unsettleSession(key)))
+    }
+    return .concatenate(
+      cancelSettleGrace(layoutID, state: &state),
+      .send(.repositories(.unsettleSession(key))),
+      sidebarSnapshotsEffect(state: state)
+    )
+  }
+
+  static func undoSettle(_ layoutID: LayoutID, state: inout State) -> Effect<Action> {
+    var effects: [Effect<Action>] = [cancelSettleGrace(layoutID, state: &state)]
     if let primary = primarySession(of: layoutID, state: state) {
       effects.append(.send(.repositories(.unsettleSession(primary))))
     }
@@ -816,7 +833,8 @@ extension AppFeature {
     }
     let indexed = state.repositories.sessionSummaries.contains { $0.id == key }
     let live = state.repositories.sessionLocation(for: key) != nil
-    guard indexed || live else {
+    let inGrace = taskLed(by: key, state: state).map(state.pendingSettleCloses.contains) ?? false
+    guard indexed || live || inGrace else {
       state.alert = AlertState {
         TextState("Session not found. Run `supacode session list` to choose one.")
       }
@@ -824,7 +842,7 @@ extension AppFeature {
     }
     switch action {
     case .settle: return .send(.repositories(.settleSession(key)))
-    case .unsettle: return .send(.repositories(.unsettleSession(key)))
+    case .unsettle: return unsettleSession(key, state: &state)
     }
   }
 
@@ -866,8 +884,11 @@ extension AppFeature {
 
   static func handleUnsettleCurrentSession(state: inout State) -> Effect<Action> {
     let currentID = focusedSessionRowID(state: state) ?? state.repositories.sessionSelection
+    if case .task(let layoutID) = currentID, state.pendingSettleCloses.contains(layoutID) {
+      return undoSettle(layoutID, state: &state)
+    }
     guard let currentID, let key = state.repositories.sessionItems[id: currentID]?.sessionKey else { return .none }
-    return .send(.repositories(.unsettleSession(key)))
+    return unsettleSession(key, state: &state)
   }
 
   static func handleNextSessionNeedsMe(state: inout State) -> Effect<Action> {
