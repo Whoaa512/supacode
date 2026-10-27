@@ -138,7 +138,12 @@ struct CommandPaletteOverlayView: View {
 
   private func refreshFilteredItems(items: [CommandPaletteItem]) -> [CommandPaletteItem] {
     let now = Date.now
-    let start = ContinuousClock.now
+    #if DEBUG
+      let start = ContinuousClock.now
+      defer {
+        paletteRankLogger.debug("ranked \(items.count) candidates in \(ContinuousClock.now - start)")
+      }
+    #endif
     let updatedItems = CommandPaletteFeature.filterItems(
       items: items,
       query: store.query,
@@ -146,8 +151,6 @@ struct CommandPaletteOverlayView: View {
       recencyByID: store.recencyByItemID,
       now: now,
     )
-    paletteRankLogger.debug(
-      "ranked \(items.count) candidates -> \(updatedItems.count) rows in \(ContinuousClock.now - start)")
     filteredItems = updatedItems
     onRowsChange(updatedItems)
     return updatedItems

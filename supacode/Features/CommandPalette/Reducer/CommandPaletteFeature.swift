@@ -1112,10 +1112,11 @@ struct CommandPaletteFeature {
         now: now
       )
     case .taskSearch:
-      let start = ContinuousClock.now
-      let items = taskSearchItems(from: repositories, now: now) + worktreeSwitcherItems(from: repositories)
-      taskSearchLogger.debug("built \(items.count) task search items in \(ContinuousClock.now - start)")
-      return items
+      #if DEBUG
+        let start = ContinuousClock.now
+        defer { taskSearchLogger.debug("built task search items in \(ContinuousClock.now - start)") }
+      #endif
+      return taskSearchItems(from: repositories, now: now) + worktreeSwitcherItems(from: repositories)
     case .worktreeSwitcher:
       return worktreeSwitcherItems(from: repositories)
     case .branchSearch:
