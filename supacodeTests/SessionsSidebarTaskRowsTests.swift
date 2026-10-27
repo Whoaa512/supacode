@@ -146,6 +146,25 @@ struct SessionsSidebarTaskRowsTests {
     #expect(subRows.map(\.title) == ["Title n", "Title a"])
   }
 
+  /// Regression: a replaced session the task does not list showed as a
+  /// settled row of the same title beside the live task.
+  @Test(.dependencies) func aSettledSessionOfTheSameTitleOnlyGetsARowWhenNoTaskListsIt() {
+    var state = state(sidecar: [key("old"): SessionSidecarEntry(settledAt: now)])
+    var old = summary("old", created: 10)
+    var new = summary("new", created: 50)
+    old.title = "Foo"
+    new.title = "Foo"
+    state.sessionSummaries = [old, new]
+    state.taskSnapshots = [tabs(taskA, on: 1)]
+    state.sessionSnapshots = [agent("new", in: taskA, on: 1, status: .working)]
+
+    state.taskSessions = [taskA: [key("new")]]
+    #expect(Set(rebuilt(state).sessionItems.ids) == [.task(taskA), .implicit(key("old"))], "the old shape")
+
+    state.taskSessions = [taskA: [key("new"), key("old")]]
+    #expect(rebuilt(state).sessionItems.map(\.id) == [.task(taskA)])
+  }
+
   @Test(.dependencies) func shellOnlyTaskIsTitledByItsDirectoryAndHasNoSession() {
     var state = state()
     state.taskSnapshots = [tabs(taskA, on: 1, created: 7)]
