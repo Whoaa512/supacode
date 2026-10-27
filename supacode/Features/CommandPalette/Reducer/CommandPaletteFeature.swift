@@ -1950,11 +1950,17 @@ private struct CommandPaletteFuzzyScorer {
     var descriptionMatch: [Match]?
   }
 
+  /// Everything `compare` reads, measured once per match so sorting
+  /// compares integers and cached strings instead of re-counting text.
   private struct ScoredItem {
     let item: CommandPaletteItem
     let score: ItemScore
     let recencyScore: Double
     let index: Int
+    let titleLength: Int
+    let subtitleLength: Int
+    let titleLower: String
+    let subtitleLower: String?
   }
 
   // Ranking tiers, highest to lowest. The whole point is that match *quality*
@@ -1989,29 +1995,29 @@ private struct CommandPaletteFuzzyScorer {
   }
 
   func rankedItems(from items: [CommandPaletteItem]) -> [CommandPaletteItem] {
-    let scoredItems = items.enumerated().compactMap { index, item in
-      let score = scoreItem(item)
-      return score.score > 0
-        ? ScoredItem(
-          item: item,
-          score: score,
-          recencyScore: recencyScore(for: item),
-          index: index
-        )
-        : nil
-    }
-    let sorted = scoredItems.sorted { compare($0, $1) < 0 }
-    return sorted.map(\.item)
+    let scored = items.enumerated().compactMap { index, item in scoredItem(item, index: index) }
+    return scored.sorted { compare($0, $1) < 0 }.map(\.item)
   }
 
-  private func scoreItem(_ item: CommandPaletteItem) -> ItemScore {
-    guard !query.piece.normalized.isEmpty else {
-      return ItemScore(score: 0, labelMatch: nil, descriptionMatch: nil)
-    }
-
+  private func scoredItem(_ item: CommandPaletteItem, index: Int) -> ScoredItem? {
+    guard !query.piece.normalized.isEmpty else { return nil }
     let label = SearchTarget(item.title)
     let description = item.subtitle.map(SearchTarget.init)
+    let score = scoreItem(label: label, description: description)
+    guard score.score > 0 else { return nil }
+    return ScoredItem(
+      item: item,
+      score: score,
+      recencyScore: recencyScore(for: item),
+      index: index,
+      titleLength: label.chars.count,
+      subtitleLength: description?.chars.count ?? 0,
+      titleLower: label.lower,
+      subtitleLower: description?.lower
+    )
+  }
 
+  private func scoreItem(label: SearchTarget, description: SearchTarget?) -> ItemScore {
     if let values = query.values, !values.isEmpty {
       return scoreItemMultiple(label: label, description: description, query: values)
     }
@@ -2175,10 +2181,8 @@ private struct CommandPaletteFuzzyScorer {
           return comparedByMatchLength
         }
       }
-      let labelA = itemA.item.title
-      let labelB = itemB.item.title
-      if labelA.count != labelB.count {
-        return labelA.count - labelB.count
+      if itemA.titleLength != itemB.titleLength {
+        return itemA.titleLength - itemB.titleLength
       }
     }
 
@@ -2213,7 +2217,7 @@ private struct CommandPaletteFuzzyScorer {
       return itemBMatchDistance > itemAMatchDistance ? -1 : 1
     }
 
-    let fallback = fallbackCompare(itemA.item, itemB.item)
+    let fallback = fallbackCompare(itemA, itemB)
     if fallback != 0 {
       return fallback
     }
@@ -2235,9 +2239,9 @@ private struct CommandPaletteFuzzyScorer {
       matchEnd = labelMatch[labelMatch.count - 1].end
       if let descriptionMatch = item.score.descriptionMatch,
         !descriptionMatch.isEmpty,
-        let description = item.item.subtitle
+        item.item.subtitle != nil
       {
-        matchEnd += description.count
+        matchEnd += item.subtitleLength
       }
     } else if let descriptionMatch = item.score.descriptionMatch, !descriptionMatch.isEmpty {
       matchEnd = descriptionMatch[descriptionMatch.count - 1].end
@@ -2268,27 +2272,27 @@ private struct CommandPaletteFuzzyScorer {
     return matchLengthB < matchLengthA ? 1 : -1
   }
 
-  private func fallbackCompare(_ itemA: CommandPaletteItem, _ itemB: CommandPaletteItem) -> Int {
-    let labelA = itemA.title
-    let labelB = itemB.title
-    let descriptionA = itemA.subtitle
-    let descriptionB = itemB.subtitle
-
-    let labelDescriptionALength = labelA.count + (descriptionA?.count ?? 0)
-    let labelDescriptionBLength = labelB.count + (descriptionB?.count ?? 0)
-
-    if labelDescriptionALength != labelDescriptionBLength {
-      return labelDescriptionALength - labelDescriptionBLength
+  /// Shorter title+subtitle first, then case-insensitive code-point order on
+  /// the cached lowercased text; the locale-aware compare only splits rows
+  /// whose text differs by case alone.
+  private func fallbackCompare(_ itemA: ScoredItem, _ itemB: ScoredItem) -> Int {
+    let lengthA = itemA.titleLength + itemA.subtitleLength
+    let lengthB = itemB.titleLength + itemB.subtitleLength
+    if lengthA != lengthB {
+      return lengthA - lengthB
     }
-
-    if labelA != labelB {
-      return compareStrings(labelA, labelB)
+    if itemA.titleLower != itemB.titleLower {
+      return itemA.titleLower < itemB.titleLower ? -1 : 1
     }
-
-    if let descriptionA, let descriptionB, descriptionA != descriptionB {
-      return compareStrings(descriptionA, descriptionB)
+    if let subtitleA = itemA.subtitleLower, let subtitleB = itemB.subtitleLower, subtitleA != subtitleB {
+      return subtitleA < subtitleB ? -1 : 1
     }
-
+    if itemA.item.title != itemB.item.title {
+      return compareStrings(itemA.item.title, itemB.item.title)
+    }
+    if let subtitleA = itemA.item.subtitle, let subtitleB = itemB.item.subtitle, subtitleA != subtitleB {
+      return compareStrings(subtitleA, subtitleB)
+    }
     return 0
   }
 
