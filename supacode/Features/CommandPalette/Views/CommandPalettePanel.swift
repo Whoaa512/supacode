@@ -257,14 +257,30 @@ final class CommandPalettePanelHostView: NSView {
   // fires under focus navigation, and the ⌘ chords because this monitor would otherwise
   // route them to field editing first. Return (36) and numpad Enter (76) both count.
   // ⌘↑ rather than ⌘← for up-one-level: ⌘← is the field's beginning-of-line.
-  private static func browseKeyAction(for event: NSEvent) -> CommandPaletteFeature.Action? {
+  // ↑/↓/⌃P/⌃N move the browse highlight here too: the generic move fallback below drives
+  // the command list's selection, not the browse one.
+  static func browseKeyAction(for event: NSEvent) -> CommandPaletteFeature.Action? {
     let modifiers = Self.coreModifiers(of: event)
     if event.keyCode == 48, modifiers.isEmpty { return .browseAutocomplete }
     if event.keyCode == 48, modifiers == .shift { return .browseToggleKind }
+    if let moveUp = Self.browseMoveIsUp(for: event, modifiers: modifiers) {
+      return .browseMoveSelection(moveUp ? .upSelection : .downSelection)
+    }
     guard modifiers == .command else { return nil }
     if event.keyCode == 36 || event.keyCode == 76 { return .browseForceOpen }
     if event.keyCode == 126 { return .browseNavigateUp }
     return nil
+  }
+
+  private static func browseMoveIsUp(for event: NSEvent, modifiers: NSEvent.ModifierFlags) -> Bool? {
+    if modifiers.isEmpty, event.keyCode == 126 { return true }
+    if modifiers.isEmpty, event.keyCode == 125 { return false }
+    guard modifiers == .control else { return nil }
+    switch event.charactersIgnoringModifiers?.lowercased() {
+    case "p": return true
+    case "n": return false
+    default: return nil
+    }
   }
 
   private static func dispatchFieldEditingAction(for event: NSEvent) -> Bool {

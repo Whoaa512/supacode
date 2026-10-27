@@ -71,77 +71,38 @@ struct CommandPaletteBrowseView: View {
   /// The path *is* the query: typing `~/code/sup` browses `~/code` and filters on `sup`,
   /// and any part of the path stays editable, so the user is never trapped in a directory.
   private var browseHeader: some View {
-    ZStack {
-      hiddenKeyboardButtons
-
-      HStack(spacing: 8) {
-        TextField(
-          store.browse.purpose == .newSession ? "Directory, or ~/path" : "~/path/to/project",
-          text: Binding(
-            get: { store.browse.pathQuery },
-            set: { store.send(.browsePathQueryChanged($0)) },
-          ),
-        )
-        .font(.title3.weight(.light).monospaced())
-        .textFieldStyle(.plain)
-        .focused($isPathFocused)
-        .onChange(of: isPathFocused) { _, focused in
-          blurDismissTask?.cancel()
-          guard !focused else { return }
-          // Debounced so a transient focus hand-off (or a momentary steal by the terminal
-          // surface behind the panel) doesn't close the picker out from under the user.
-          blurDismissTask = Task {
-            try? await Task.sleep(for: Self.blurDismissDelay)
-            guard !isPathFocused, store.isPresented else { return }
-            store.send(.setPresented(false))
-          }
-        }
-        .onExitCommand { store.send(.setPresented(false)) }
-        .onSubmit { store.send(.browseSubmit) }
-
-        if store.browse.isLoading {
-          ProgressView()
-            .controlSize(.small)
+    HStack(spacing: 8) {
+      TextField(
+        store.browse.purpose == .newSession ? "Directory, or ~/path" : "~/path/to/project",
+        text: Binding(
+          get: { store.browse.pathQuery },
+          set: { store.send(.browsePathQueryChanged($0)) },
+        ),
+      )
+      .font(.title3.weight(.light).monospaced())
+      .textFieldStyle(.plain)
+      .focused($isPathFocused)
+      .onChange(of: isPathFocused) { _, focused in
+        blurDismissTask?.cancel()
+        guard !focused else { return }
+        // Debounced so a transient focus hand-off (or a momentary steal by the terminal
+        // surface behind the panel) doesn't close the picker out from under the user.
+        blurDismissTask = Task {
+          try? await Task.sleep(for: Self.blurDismissDelay)
+          guard !isPathFocused, store.isPresented else { return }
+          store.send(.setPresented(false))
         }
       }
-      .padding()
-      .frame(height: 48)
-    }
-  }
+      .onExitCommand { store.send(.setPresented(false)) }
+      .onSubmit { store.send(.browseSubmit) }
 
-  private var hiddenKeyboardButtons: some View {
-    Group {
-      Button {
-        store.send(.browseMoveSelection(.upSelection))
-      } label: {
-        Color.clear
+      if store.browse.isLoading {
+        ProgressView()
+          .controlSize(.small)
       }
-      .buttonStyle(.plain)
-      .keyboardShortcut(.upArrow, modifiers: [])
-      Button {
-        store.send(.browseMoveSelection(.downSelection))
-      } label: {
-        Color.clear
-      }
-      .buttonStyle(.plain)
-      .keyboardShortcut(.downArrow, modifiers: [])
-      Button {
-        store.send(.browseMoveSelection(.upSelection))
-      } label: {
-        Color.clear
-      }
-      .buttonStyle(.plain)
-      .keyboardShortcut(.init("p"), modifiers: [.control])
-      Button {
-        store.send(.browseMoveSelection(.downSelection))
-      } label: {
-        Color.clear
-      }
-      .buttonStyle(.plain)
-      .keyboardShortcut(.init("n"), modifiers: [.control])
     }
-    .frame(width: 0, height: 0)
-    .accessibilityHidden(true)
+    .padding()
+    .frame(height: 48)
   }
 
   private var browseList: some View {
