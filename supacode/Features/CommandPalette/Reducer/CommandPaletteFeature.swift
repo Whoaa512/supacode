@@ -874,7 +874,8 @@ struct CommandPaletteFeature {
     return items
   }
 
-  /// How many settled tasks the ⌘P search offers.
+  /// How many settled tasks the ⌘P search lists before any typing; a
+  /// query ranks every settled task.
   static let taskSearchSettledLimit = 30
 
   /// The query prefix that turns the ⌘P search into the worktree switcher.
@@ -899,7 +900,7 @@ struct CommandPaletteFeature {
         isCurrentWorktree: id == repositories.sessionSelection
       )
     }
-    let settled = repositories.recentlySettledTasks(limit: taskSearchSettledLimit).enumerated().map { index, task in
+    let settled = repositories.recentlySettledTasks(limit: .max).enumerated().map { index, task in
       let ago = formatter.localizedString(for: task.settledAt, relativeTo: now)
       return CommandPaletteItem(
         id: CommandPaletteItemID.resumeTask(task.id),
@@ -947,7 +948,9 @@ struct CommandPaletteFeature {
       let rest = query.dropFirst(taskSearchWorktreePrefix.count).trimmingCharacters(in: .whitespaces)
       return ranked(worktrees, rest)
     }
-    guard !query.isEmpty else { return ranked(active, "") + ranked(settled, "") }
+    guard !query.isEmpty else {
+      return ranked(active, "") + ranked(settled, "").prefix(taskSearchSettledLimit)
+    }
     return ranked(active, query) + ranked(settled, query) + ranked(worktrees, query)
   }
 

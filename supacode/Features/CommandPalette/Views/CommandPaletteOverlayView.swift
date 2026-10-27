@@ -90,7 +90,7 @@ struct CommandPaletteOverlayView: View {
   private var queryPlaceholder: String {
     switch store.mode {
     case .taskSearch:
-      return "Go to task… (w: for worktrees)"
+      return "Go to or resume session… (w: for worktrees)"
     case .worktreeSwitcher:
       return "Go to worktree…"
     case .branchSearch:

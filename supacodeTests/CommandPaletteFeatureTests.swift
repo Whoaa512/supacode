@@ -441,6 +441,44 @@ struct CommandPaletteFeatureTests {
     #expect(rows("zzz").isEmpty)
   }
 
+  /// ⌘P lists the 30 newest settled tasks untyped, but a query reaches
+  /// every settled task, however old.
+  @Test func taskSearch_queryReachesSettledBeyondUntypedLimit() {
+    let worktree = makeWorktree(id: "/tmp/repo", name: "repo", repoRoot: "/tmp/repo")
+    let repository = makeRepository(rootPath: "/tmp/repo", name: "Repo", worktrees: [worktree])
+    func task(_ number: Int) -> LayoutID {
+      LayoutID(task: UUID(uuidString: String(format: "00000000-0000-0000-0000-0000000000%02X", number))!)
+    }
+    func key(_ number: Int) -> SessionKey { SessionKey(harness: .pi, sessionID: "s\(number)") }
+    var state = RepositoriesFeature.State(reconciledRepositories: [repository])
+    state.$sessions = Shared(value: [:])
+    state.$persistedLayouts = SharedReader(value: TaskLayoutsFile())
+    state.sessionsStarted = true
+    let numbers = Array(1...35)
+    state.sessionSummaries = numbers.map {
+      SessionSummary(
+        harness: .pi, sessionID: "s\($0)", createdAt: Date(timeIntervalSince1970: 10), cwd: "/tmp/repo",
+        title: $0 == 1 ? "Ancient zebra migration" : "Title \($0)", messageCount: 1,
+        lastActivity: Date(timeIntervalSince1970: 10))
+    }
+    state.taskSessions = Dictionary(uniqueKeysWithValues: numbers.map { (task($0), [key($0)]) })
+    state.$sessions.withLock { sidecar in
+      for number in numbers {
+        sidecar[key(number)] = SessionSidecarEntry(settledAt: Date(timeIntervalSince1970: TimeInterval(number)))
+      }
+    }
+    state.reconcileSessionItems(now: Date(timeIntervalSince1970: 100))
+
+    let now = Date(timeIntervalSince1970: 3600)
+    let items = CommandPaletteFeature.items(in: .taskSearch, from: state, now: now)
+    let untyped = CommandPaletteFeature.filterItems(items: items, query: "", mode: .taskSearch, now: now)
+    #expect(untyped.filter(\.kind.isResumeTask).count == CommandPaletteFeature.taskSearchSettledLimit)
+    #expect(!untyped.contains { $0.kind == .resumeTask(.task(task(1))) }, "oldest is past the untyped cut")
+
+    let hit = CommandPaletteFeature.filterItems(items: items, query: "zebra", mode: .taskSearch, now: now)
+    #expect(hit.first?.kind == .resumeTask(.task(task(1))))
+  }
+
   @Test func commandPaletteItems_includesRenameBranchOnlyForSelectedWorktree() {
     let rootPath = "/tmp/repo-rename"
     let main = makeWorktree(id: "\(rootPath)/main", name: "main", repoRoot: rootPath)
