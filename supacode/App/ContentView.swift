@@ -219,6 +219,7 @@ private struct CommandPaletteOverlayHost: View {
         ghosttyCommands: ghosttyShortcuts.commandPaletteEntries,
         scripts: store.allScripts,
         runningScriptIDs: store.runningScriptIDs,
+        hasPendingSettleClose: !store.pendingSettleCloses.isEmpty,
         branchesByRepository: paletteStore.branchesByRepository
       ),
       isPresented: paletteStore.isPresented

@@ -705,6 +705,7 @@ struct CommandPaletteFeature {
     ghosttyCommands: [GhosttyCommand] = [],
     scripts: [ScriptDefinition] = [],
     runningScriptIDs: Set<UUID> = [],
+    hasPendingSettleClose: Bool = false,
     now: Date = .now
   ) -> [CommandPaletteItem] {
     var items = globalActionItems()
@@ -754,8 +755,7 @@ struct CommandPaletteFeature {
     items.append(contentsOf: customizeAppearanceItems(from: repositories))
     items.append(contentsOf: toggleCollapseRepositoryItems(from: repositories))
     items.append(contentsOf: settleItems(from: repositories))
-    // A task inside its undo window reads as settled, so with nothing settled there is nothing to undo.
-    if !repositories.recentlySettledTasks(limit: 1).isEmpty { items.append(undoSettleItem) }
+    if hasPendingSettleClose { items.append(undoSettleItem) }
     items.append(contentsOf: taskTransferItems(from: repositories))
     items.append(contentsOf: resumeTaskItems(from: repositories, now: now))
     // Worktree navigation is the ⌘P switcher's job (see `worktreeSwitcherItems`);
@@ -1082,6 +1082,7 @@ struct CommandPaletteFeature {
     ghosttyCommands: [GhosttyCommand] = [],
     scripts: [ScriptDefinition] = [],
     runningScriptIDs: Set<UUID> = [],
+    hasPendingSettleClose: Bool = false,
     branchesByRepository: [Repository.ID: [String]] = [:],
     now: Date = .now
   ) -> [CommandPaletteItem] {
@@ -1092,6 +1093,7 @@ struct CommandPaletteFeature {
         ghosttyCommands: ghosttyCommands,
         scripts: scripts,
         runningScriptIDs: runningScriptIDs,
+        hasPendingSettleClose: hasPendingSettleClose,
         now: now
       )
     case .taskSearch:
