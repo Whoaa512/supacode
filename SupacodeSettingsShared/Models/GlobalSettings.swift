@@ -205,6 +205,11 @@ public nonisolated struct GlobalSettings: Codable, Equatable, Sendable {
   /// walk hits its visit cap long before the depth limit matters.
   public static let browseSearchDepthRange = 1...10
 
+  /// Seconds a settled task keeps its tabs so the settle can be undone; 0 closes at once.
+  public var settleGraceSeconds: Int
+
+  public static let settleGraceSecondsRange = 0...15
+
   public static let `default` = GlobalSettings(
     appearanceMode: .dark,
     defaultEditorID: OpenWorktreeAction.automaticSettingsID,
@@ -251,7 +256,8 @@ public nonisolated struct GlobalSettings: Codable, Equatable, Sendable {
     persistScrollbackEnabled: true,
     pruneBareSurfacesOnRestore: false,
     resumeAgentsOnRestore: true,
-    browseSearchDepth: 5
+    browseSearchDepth: 5,
+    settleGraceSeconds: 5
   )
 
   public init(
@@ -306,7 +312,8 @@ public nonisolated struct GlobalSettings: Codable, Equatable, Sendable {
     pruneBareSurfacesOnRestore: Bool = false,
     resumeAgentsOnRestore: Bool = true,
     sessionIdleDays: Int = 3,
-    browseSearchDepth: Int = 5
+    browseSearchDepth: Int = 5,
+    settleGraceSeconds: Int = 5
   ) {
     self.appearanceMode = appearanceMode
     self.defaultEditorID = defaultEditorID
@@ -360,6 +367,11 @@ public nonisolated struct GlobalSettings: Codable, Equatable, Sendable {
     self.resumeAgentsOnRestore = resumeAgentsOnRestore
     self.sessionIdleDays = max(0, sessionIdleDays)
     self.browseSearchDepth = Self.clampedBrowseSearchDepth(browseSearchDepth)
+    self.settleGraceSeconds = Self.clampedSettleGraceSeconds(settleGraceSeconds)
+  }
+
+  public static func clampedSettleGraceSeconds(_ seconds: Int) -> Int {
+    min(max(seconds, Self.settleGraceSecondsRange.lowerBound), Self.settleGraceSecondsRange.upperBound)
   }
 
   /// Keeps a hand-edited or future-version depth inside the supported range instead of
@@ -614,6 +626,10 @@ public nonisolated struct GlobalSettings: Codable, Equatable, Sendable {
     browseSearchDepth = Self.clampedBrowseSearchDepth(
       try container.decodeIfPresent(Int.self, forKey: .browseSearchDepth)
         ?? Self.default.browseSearchDepth
+    )
+    settleGraceSeconds = Self.clampedSettleGraceSeconds(
+      try container.decodeIfPresent(Int.self, forKey: .settleGraceSeconds)
+        ?? Self.default.settleGraceSeconds
     )
   }
 }

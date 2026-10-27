@@ -1195,6 +1195,25 @@ struct SettingsFilePersistenceTests {
     }
   }
 
+  @Test(.dependencies) func decodesSettleGraceSecondsWithDefaultAndClamp() throws {
+    for (stored, expected) in [(nil, 5), (0, 0), (-2, 0), (9, 9), (99, 15)] as [(Int?, Int)] {
+      var globalDict = try Self.defaultGlobalDictionary()
+      globalDict["settleGraceSeconds"] = stored
+      let storage = MutableTestStorage(
+        initialData: try JSONSerialization.data(withJSONObject: globalDict)
+      )
+
+      let settings: SettingsFile = withDependencies {
+        $0.settingsFileStorage = storage.storage
+      } operation: {
+        @Shared(.settingsFile) var settings: SettingsFile
+        return settings
+      }
+
+      #expect(settings.global.settleGraceSeconds == expected)
+    }
+  }
+
   @Test(.dependencies) func roundTripsExplicitBrowseSearchDepth() throws {
     let storage = SettingsTestStorage()
 

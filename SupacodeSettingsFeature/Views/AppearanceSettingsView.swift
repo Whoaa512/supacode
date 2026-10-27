@@ -67,6 +67,14 @@ public struct AppearanceSettingsView: View {
           Text("Confirm before closing tabs")
           Text(store.confirmCloseTab.subtitle)
         }
+        Stepper(
+          value: $store.settleGraceSeconds,
+          in: GlobalSettings.settleGraceSecondsRange
+        ) {
+          Text("Undo settle window: \(store.settleGraceSeconds)s")
+          Text("Seconds a settled task keeps its tabs so Undo Settle can bring it back. 0 closes at once.")
+        }
+        .help("Undo Settle (⌘⇧T) works until this many seconds pass; 0 turns it off")
         Picker(selection: $store.confirmQuitMode) {
           ForEach(ConfirmQuitMode.allCases, id: \.self) { mode in
             DefaultTaggedLabel(label: mode.label, isDefault: mode == GlobalSettings.default.confirmQuitMode)
