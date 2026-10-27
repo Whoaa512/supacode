@@ -1901,6 +1901,32 @@ private struct CommandPaletteFuzzyScorer {
     let normalized: String
     let normalizedLowercase: String
     let expectContiguousMatch: Bool
+    let chars: [Character]
+    let lowerChars: [Character]
+
+    init(normalized: String, normalizedLowercase: String, expectContiguousMatch: Bool) {
+      self.normalized = normalized
+      self.normalizedLowercase = normalizedLowercase
+      self.expectContiguousMatch = expectContiguousMatch
+      self.chars = Array(normalized)
+      self.lowerChars = Array(normalizedLowercase)
+    }
+  }
+
+  /// A title or subtitle split into characters once per item, instead of
+  /// once per scoring pass over it.
+  private struct SearchTarget {
+    let text: String
+    let lower: String
+    let chars: [Character]
+    let lowerChars: [Character]
+
+    init(_ text: String) {
+      self.text = text
+      self.lower = text.lowercased()
+      self.chars = Array(text)
+      self.lowerChars = Array(lower)
+    }
   }
 
   private struct PreparedQuery {
@@ -1978,8 +2004,8 @@ private struct CommandPaletteFuzzyScorer {
       return ItemScore(score: 0, labelMatch: nil, descriptionMatch: nil)
     }
 
-    let label = item.title
-    let description = item.subtitle
+    let label = SearchTarget(item.title)
+    let description = item.subtitle.map(SearchTarget.init)
 
     if let values = query.values, !values.isEmpty {
       return scoreItemMultiple(label: label, description: description, query: values)
@@ -1989,8 +2015,8 @@ private struct CommandPaletteFuzzyScorer {
   }
 
   private func scoreItemMultiple(
-    label: String,
-    description: String?,
+    label: SearchTarget,
+    description: SearchTarget?,
     query: [PreparedQueryPiece]
   ) -> ItemScore {
     var totalScore = 0
@@ -2019,8 +2045,8 @@ private struct CommandPaletteFuzzyScorer {
   }
 
   private func scoreItemSingle(
-    label: String,
-    description: String?,
+    label: SearchTarget,
+    description: SearchTarget?,
     query: PreparedQueryPiece
   ) -> ItemScore {
     let allowNonContiguous = allowNonContiguousMatches && !query.expectContiguousMatch
@@ -2041,7 +2067,7 @@ private struct CommandPaletteFuzzyScorer {
           descriptionMatch: nil
         )
       }
-      if let labelSubstringMatch = matchesSubstring(query: query.normalizedLowercase, target: label) {
+      if let labelSubstringMatch = matchesSubstring(query: query, target: label) {
         // No length boost inside non-prefix tiers: equal-quality matches stay
         // tied on score so recency (MRU) decides them, see `compare`.
         return tieredScore(
@@ -2125,9 +2151,9 @@ private struct CommandPaletteFuzzyScorer {
 
   /// Favour shorter targets within a tier: the closer the query length is to the
   /// target length, the larger the boost (a 3/3 match beats a 3/8 match).
-  private func lengthBoost(query: PreparedQueryPiece, target: String) -> Int {
-    guard !target.isEmpty else { return 0 }
-    return Int((Double(query.normalized.count) / Double(target.count) * 100).rounded())
+  private func lengthBoost(query: PreparedQueryPiece, target: SearchTarget) -> Int {
+    guard !target.chars.isEmpty else { return 0 }
+    return Int((Double(query.chars.count) / Double(target.chars.count) * 100).rounded())
   }
 
   private func compare(_ itemA: ScoredItem, _ itemB: ScoredItem) -> Int {
@@ -2277,31 +2303,35 @@ private struct CommandPaletteFuzzyScorer {
   }
 
   private func scoreFuzzy(
-    target: String,
+    target: SearchTarget,
     query: PreparedQueryPiece,
     allowNonContiguousMatches: Bool
   ) -> (Int, [Int]) {
-    if target.isEmpty || query.normalized.isEmpty {
+    if target.chars.isEmpty || query.chars.isEmpty {
       return (0, [])
     }
 
-    let targetChars = Array(target)
-    let queryChars = Array(query.normalized)
-
-    if targetChars.count < queryChars.count {
+    if target.chars.count < query.chars.count || !isSubsequence(query.lowerChars, of: target.lowerChars) {
       return (0, [])
     }
-
-    let targetLower = Array(target.lowercased())
-    let queryLower = Array(query.normalizedLowercase)
 
     return doScoreFuzzy(
-      query: queryChars,
-      queryLower: queryLower,
-      target: targetChars,
-      targetLower: targetLower,
+      query: query.chars,
+      queryLower: query.lowerChars,
+      target: target.chars,
+      targetLower: target.lowerChars,
       allowNonContiguousMatches: allowNonContiguousMatches
     )
+  }
+
+  /// The DP below scores zero unless every query character appears in
+  /// order, so skip its matrices for the many targets that don't.
+  private func isSubsequence(_ query: [Character], of target: [Character]) -> Bool {
+    var queryIndex = 0
+    for char in target where queryIndex < query.count && considerAsEqual(query[queryIndex], char) {
+      queryIndex += 1
+    }
+    return queryIndex == query.count
   }
 
   private func doScoreFuzzy(
@@ -2524,27 +2554,26 @@ private struct CommandPaletteFuzzyScorer {
     return true
   }
 
-  private func matchesPrefix(query: String, target: String) -> [Match]? {
-    let targetLower = target.lowercased()
-    guard targetLower.hasPrefix(query) else { return nil }
+  private func matchesPrefix(query: String, target: SearchTarget) -> [Match]? {
+    guard target.lower.hasPrefix(query) else { return nil }
     return [Match(start: 0, end: query.count)]
   }
 
   /// A "direct" match on the target: a prefix hit, else a contiguous substring
   /// hit, else `nil`. Prefix positions win so highlighting anchors to the front.
-  private func directMatch(target: String, query: PreparedQueryPiece) -> [Match]? {
+  private func directMatch(target: SearchTarget, query: PreparedQueryPiece) -> [Match]? {
     matchesPrefix(query: query.normalizedLowercase, target: target)
-      ?? matchesSubstring(query: query.normalizedLowercase, target: target)
+      ?? matchesSubstring(query: query, target: target)
   }
 
   /// Contiguous (substring) match anywhere in the target. `query` is already
   /// normalized lowercase. Returns the first occurrence; treats `/` and `\` as
   /// equivalent, matching `considerAsEqual`. This is what separates a "direct"
   /// hit from a scattered subsequence hit.
-  private func matchesSubstring(query: String, target: String) -> [Match]? {
-    guard !query.isEmpty else { return nil }
-    let queryChars = Array(query)
-    let targetChars = Array(target.lowercased())
+  private func matchesSubstring(query: PreparedQueryPiece, target: SearchTarget) -> [Match]? {
+    let queryChars = query.lowerChars
+    let targetChars = target.lowerChars
+    guard !queryChars.isEmpty else { return nil }
     guard queryChars.count <= targetChars.count else { return nil }
     for start in 0...(targetChars.count - queryChars.count) {
       var matched = true
