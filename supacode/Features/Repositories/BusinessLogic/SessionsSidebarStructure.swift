@@ -584,6 +584,7 @@ extension RepositoriesFeature.State {
     appendImplicitDrafts(to: &rows, groups: &groups, facts: &facts, keepingPlaceholders: !droppingUnindexedEnded)
     let movedSelection = appendUngroupedAgentDrafts(to: &rows, agents: groups.ungrouped, facts: &facts, now: now)
     appendTaskDrafts(to: &rows, groups: groups, facts: &facts, now: now, keepingPlaceholders: !droppingUnindexedEnded)
+    warnAboutOrphanedReplacements(in: rows.drafts)
 
     let indexByID = rows.indexByID
     if sessionItems.count != rows.drafts.count || sessionItems.contains(where: { indexByID[$0.id] == nil }) {
@@ -606,6 +607,31 @@ extension RepositoriesFeature.State {
       owner = groups.tasksBySession[key]?.min { $0.persistenceKey < $1.persistenceKey }
     }
     sessionSelection = owner.flatMap { sessionItems[id: .task($0)]?.id }
+  }
+
+  private static let sidebarLogger = SupaLogger("Sidebar")
+
+  /// A settled session titled like a live task in the same directory is
+  /// most likely one a replacement dropped from that task's members.
+  private func warnAboutOrphanedReplacements(in drafts: [SessionRowDraft]) {
+    struct Match: Hashable {
+      var title: String
+      var cwd: String
+    }
+    var activeTasks: [Match: LayoutID] = [:]
+    for draft in drafts where draft.lifecycle == .active {
+      guard case .task(let layoutID) = draft.id else { continue }
+      activeTasks[Match(title: draft.title, cwd: draft.cwd)] = layoutID
+    }
+    guard !activeTasks.isEmpty else { return }
+    for draft in drafts where draft.lifecycle == .settled {
+      guard case .implicit(let key) = draft.id,
+        let layoutID = activeTasks[Match(title: draft.title, cwd: draft.cwd)]
+      else { continue }
+      let members = taskSessions[layoutID] ?? []
+      Self.sidebarLogger.warning(
+        "Settled session \(key) shares title and cwd with active task \(layoutID) but is not a member: \(members)")
+    }
   }
 
   /// A row for every indexed session no task lists; one a task does list
