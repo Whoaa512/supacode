@@ -174,7 +174,11 @@ struct SessionSidebarItemFeature {
     }
   }
 
-  enum Action { case activate }
+  enum Action {
+    case activate
+    /// ⌥-click: an idle row goes back on the to-do pile, a done-unseen one comes off it.
+    case toggleUnread
+  }
 
   var body: some Reducer<State, Action> {
     Reduce { _, _ in .none }

@@ -215,6 +215,13 @@ extension RepositoriesFeature {
       case .markRowUnreadRequested(let id, let unread):
         return .send(.delegate(.markRowUnread(id, unread: unread)))
 
+      case .sessionItems(.element(id: let id, action: .toggleUnread)):
+        switch state.sessionItems[id: id]?.status {
+        case .idle: return .send(.delegate(.markRowUnread(id, unread: true)))
+        case .doneUnseen: return .send(.delegate(.markRowUnread(id, unread: false)))
+        default: return .none
+        }
+
       case .mergeTaskRequested(let source, let target):
         return .send(.delegate(.mergeTask(source, into: target)))
 

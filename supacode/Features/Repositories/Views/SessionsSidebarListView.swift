@@ -301,7 +301,9 @@ private struct SessionSidebarRowView: View {
 
   var body: some View {
     Button {
-      store.send(.activate)
+      // The list still moves its highlight here; that alone never focuses a surface, so the mark sticks.
+      let isOptionClick = NSApp.currentEvent?.modifierFlags.contains(.option) ?? false
+      store.send(isOptionClick ? .toggleUnread : .activate)
     } label: {
       HStack {
         SessionKindIcon(

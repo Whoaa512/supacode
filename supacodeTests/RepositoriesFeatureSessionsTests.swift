@@ -254,6 +254,27 @@ struct RepositoriesFeatureSessionsTests {
     #expect(calls.value == 1)
   }
 
+  @Test(.dependencies) func toggleUnreadFlipsOnlyIdleAndDoneUnseenRows() async {
+    let store = store()
+    var live = snapshot(UUID(), ref: "real")
+    let id = SessionRowID.implicit(SessionKey(harness: .pi, sessionID: "real"))
+
+    live.status = .idle
+    await store.send(.sessionSnapshotsChanged([live]))
+    await store.send(.sessionItems(.element(id: id, action: .toggleUnread)))
+    await store.receive(\.delegate, .markRowUnread(id, unread: true))
+
+    live.status = .doneUnseen
+    await store.send(.sessionSnapshotsChanged([live]))
+    await store.send(.sessionItems(.element(id: id, action: .toggleUnread)))
+    await store.receive(\.delegate, .markRowUnread(id, unread: false))
+
+    live.status = .working
+    await store.send(.sessionSnapshotsChanged([live]))
+    await store.send(.sessionItems(.element(id: id, action: .toggleUnread)))
+    await store.finish()
+  }
+
   @Test(.dependencies) func debouncesEventsAndQueuesOneRefreshWithoutOverlap() async {
     let clock = TestClock()
     let calls = LockIsolated(0)
