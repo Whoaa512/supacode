@@ -101,6 +101,7 @@ public struct SettingsFeature {
     public var sessionIdleDays: Int
     public var browseSearchDepth: Int
     public var settleGraceSeconds: Int
+    public var newTaskCommand: String
     public var cliInstallState = CLIInstallState.checking
     /// Installed editors in menu order, resolved once off the picker's body.
     public var installedOpenActions: [OpenWorktreeAction]
@@ -248,6 +249,7 @@ public struct SettingsFeature {
       sessionIdleDays = settings.sessionIdleDays
       browseSearchDepth = settings.browseSearchDepth
       settleGraceSeconds = settings.settleGraceSeconds
+      newTaskCommand = settings.newTaskCommand
       defaultWorktreeBaseDirectoryPath =
         SupacodePaths.normalizedWorktreeBaseDirectoryPath(settings.defaultWorktreeBaseDirectoryPath) ?? ""
     }
@@ -446,6 +448,7 @@ public struct SettingsFeature {
         state.sessionIdleDays = normalizedSettings.sessionIdleDays
         state.browseSearchDepth = normalizedSettings.browseSearchDepth
         state.settleGraceSeconds = normalizedSettings.settleGraceSeconds
+        state.newTaskCommand = normalizedSettings.newTaskCommand
         state.defaultWorktreeBaseDirectoryPath = normalizedSettings.defaultWorktreeBaseDirectoryPath ?? ""
         state.syncGlobalDefaults()
         synchronizeRepositorySelection(for: &state)
@@ -1237,5 +1240,6 @@ extension SettingsFeature.State {
     settings.sessionIdleDays = max(0, sessionIdleDays)
     settings.browseSearchDepth = browseSearchDepth
     settings.settleGraceSeconds = settleGraceSeconds
+    settings.newTaskCommand = newTaskCommand
   }
 }

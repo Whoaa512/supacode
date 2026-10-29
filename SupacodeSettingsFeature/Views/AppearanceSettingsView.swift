@@ -67,6 +67,13 @@ public struct AppearanceSettingsView: View {
           Text("Confirm before closing tabs")
           Text(store.confirmCloseTab.subtitle)
         }
+        TextField(text: $store.newTaskCommand, prompt: Text(GlobalSettings.defaultNewTaskCommand)) {
+          Text("New task command")
+          Text("Shell command the first tab of a new task runs. Blank uses \(GlobalSettings.defaultNewTaskCommand).")
+        }
+        .font(.body.monospaced())
+        .autocorrectionDisabled()
+        .help("Command typed into a new task's first terminal, e.g. claude or codex")
         Stepper(
           value: $store.settleGraceSeconds,
           in: GlobalSettings.settleGraceSecondsRange

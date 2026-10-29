@@ -1145,6 +1145,43 @@ struct AppFeatureSessionsTests {
     #expect(store.state.branchCaptureQueue.isEmpty)
   }
 
+  @Test(.dependencies) func newSessionTypesConfiguredTaskCommand() async throws {
+    let cwd = try temporaryDirectory(named: "configured-task-command")
+    defer { try? FileManager.default.removeItem(at: cwd) }
+    let worktree = Worktree(
+      id: Worktree.ID(cwd.path(percentEncoded: false)), name: "selected", detail: "",
+      workingDirectory: cwd, repositoryRootURL: cwd)
+    let sent = LockIsolated<[TerminalClient.Command]>([])
+    var initial = state()
+    initial.repositories.repositories = [
+      Repository(
+        id: RepositoryID(cwd.path(percentEncoded: false)), rootURL: cwd,
+        name: "selected", worktrees: [worktree])
+    ]
+    initial.repositories.selection = .worktree(worktree.id)
+    @Shared(.settingsFile) var settingsFile
+    $settingsFile.withLock { $0.global.newTaskCommand = "claude --continue" }
+    let store = TestStore(initialState: initial) {
+      AppFeature()
+    } withDependencies: {
+      $0.uuid = .incrementing
+      $0.date.now = .distantPast
+      $0.continuousClock = ImmediateClock()
+      $0.terminalClient.send = { command in sent.withValue { $0.append(command) } }
+    }
+    store.exhaustivity = .off
+
+    await store.send(.newSession)
+    await store.receive(\.launchSessionCompleted)
+    await store.finish()
+
+    let input = sent.value.compactMap { command -> String? in
+      if case .createTaskTab(_, _, let input?, _, _) = command { return input }
+      return nil
+    }
+    #expect(input == ["claude --continue"])
+  }
+
   @Test(.dependencies) func newSessionFallsBackToSelectedWorktreeWhenNoSessionCwd() async throws {
     let cwd = try temporaryDirectory(named: "selected-worktree-new-session")
     let selectedWorktree = Worktree(

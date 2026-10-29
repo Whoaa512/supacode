@@ -1214,6 +1214,33 @@ struct SettingsFilePersistenceTests {
     }
   }
 
+  @Test(.dependencies) func decodesNewTaskCommandWithDefault() throws {
+    for (stored, expected) in [(nil, "pi"), ("claude", "claude")] as [(String?, String)] {
+      var globalDict = try Self.defaultGlobalDictionary()
+      globalDict["newTaskCommand"] = stored
+      let storage = MutableTestStorage(
+        initialData: try JSONSerialization.data(withJSONObject: globalDict)
+      )
+
+      let settings: SettingsFile = withDependencies {
+        $0.settingsFileStorage = storage.storage
+      } operation: {
+        @Shared(.settingsFile) var settings: SettingsFile
+        return settings
+      }
+
+      #expect(settings.global.newTaskCommand == expected)
+    }
+  }
+
+  @Test func blankNewTaskCommandFallsBackToDefault() {
+    var settings = GlobalSettings.default
+    settings.newTaskCommand = "   "
+    #expect(settings.effectiveNewTaskCommand == "pi")
+    settings.newTaskCommand = " codex --yolo "
+    #expect(settings.effectiveNewTaskCommand == "codex --yolo")
+  }
+
   @Test(.dependencies) func decodesSettleGraceSecondsWithDefaultAndClamp() throws {
     for (stored, expected) in [(nil, 5), (0, 0), (-2, 0), (9, 9), (99, 15)] as [(Int?, Int)] {
       var globalDict = try Self.defaultGlobalDictionary()

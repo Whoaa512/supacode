@@ -214,6 +214,17 @@ public nonisolated struct GlobalSettings: Codable, Equatable, Sendable {
 
   public static let settleGraceSecondsRange = 0...15
 
+  /// Shell command a new agent task's first tab runs. Blank falls back to the default agent.
+  public var newTaskCommand: String
+
+  public static let defaultNewTaskCommand = "pi"
+
+  /// `newTaskCommand` trimmed, or the default when the user left it blank.
+  public var effectiveNewTaskCommand: String {
+    let trimmed = newTaskCommand.trimmingCharacters(in: .whitespacesAndNewlines)
+    return trimmed.isEmpty ? Self.defaultNewTaskCommand : trimmed
+  }
+
   public static let `default` = GlobalSettings(
     appearanceMode: .dark,
     defaultEditorID: OpenWorktreeAction.automaticSettingsID,
@@ -261,7 +272,8 @@ public nonisolated struct GlobalSettings: Codable, Equatable, Sendable {
     pruneBareSurfacesOnRestore: false,
     resumeAgentsOnRestore: true,
     browseSearchDepth: 5,
-    settleGraceSeconds: 5
+    settleGraceSeconds: 5,
+    newTaskCommand: defaultNewTaskCommand
   )
 
   public init(
@@ -318,7 +330,8 @@ public nonisolated struct GlobalSettings: Codable, Equatable, Sendable {
     resumeAgentsOnRestore: Bool = true,
     sessionIdleDays: Int = 3,
     browseSearchDepth: Int = 5,
-    settleGraceSeconds: Int = 5
+    settleGraceSeconds: Int = 5,
+    newTaskCommand: String = defaultNewTaskCommand
   ) {
     self.appearanceMode = appearanceMode
     self.defaultEditorID = defaultEditorID
@@ -374,6 +387,7 @@ public nonisolated struct GlobalSettings: Codable, Equatable, Sendable {
     self.sessionIdleDays = max(0, sessionIdleDays)
     self.browseSearchDepth = Self.clampedBrowseSearchDepth(browseSearchDepth)
     self.settleGraceSeconds = Self.clampedSettleGraceSeconds(settleGraceSeconds)
+    self.newTaskCommand = newTaskCommand
   }
 
   public static func clampedSettleGraceSeconds(_ seconds: Int) -> Int {
@@ -639,6 +653,9 @@ public nonisolated struct GlobalSettings: Codable, Equatable, Sendable {
       try container.decodeIfPresent(Int.self, forKey: .settleGraceSeconds)
         ?? Self.default.settleGraceSeconds
     )
+    newTaskCommand =
+      try container.decodeIfPresent(String.self, forKey: .newTaskCommand)
+      ?? Self.default.newTaskCommand
   }
 }
 

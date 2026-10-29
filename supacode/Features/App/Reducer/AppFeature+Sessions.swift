@@ -1100,8 +1100,10 @@ extension AppFeature {
 
   private static func newTaskCommand(_ kind: NewTaskKind) -> String {
     switch kind {
-    case .agent: "pi"
-    case .shell: ""
+    case .agent:
+      @Shared(.settingsFile) var settingsFile: SettingsFile
+      return settingsFile.global.effectiveNewTaskCommand
+    case .shell: return ""
     }
   }
 
