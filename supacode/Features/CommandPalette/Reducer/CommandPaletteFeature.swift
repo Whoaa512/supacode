@@ -961,7 +961,8 @@ struct CommandPaletteFeature {
       return ranked(active, "") + ranked(settled, "").prefix(taskSearchSettledLimit)
     }
     let limit = taskSearchResultLimit
-    let rows = ranked(active, query, limit: limit) + ranked(settled, query, limit: limit)
+    let rows =
+      ranked(active, query, limit: limit) + ranked(settled, query, limit: limit)
       + ranked(worktrees, query, limit: limit)
     return Array(rows.prefix(taskSearchResultLimit))
   }

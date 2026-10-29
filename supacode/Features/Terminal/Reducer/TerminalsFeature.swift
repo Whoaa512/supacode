@@ -418,10 +418,11 @@ extension TerminalsFeature.State {
   /// Applies queued replacements to the run's list of each task no stored
   /// list will replay them onto, so neither session is lost.
   fileprivate mutating func replayQueuedReplacements(where unstored: (LayoutID) -> Bool) {
-    let layoutIDs = Set(pendingMembership.compactMap { change -> LayoutID? in
-      guard case .replaced(let layoutID, _, _) = change, unstored(layoutID) else { return nil }
-      return layoutID
-    })
+    let layoutIDs = Set(
+      pendingMembership.compactMap { change -> LayoutID? in
+        guard case .replaced(let layoutID, _, _) = change, unstored(layoutID) else { return nil }
+        return layoutID
+      })
     for layoutID in layoutIDs {
       members[layoutID] = replacements(for: layoutID, onto: members[layoutID] ?? [])
     }
