@@ -117,6 +117,35 @@ struct AgentSessionResumeTests {
     #expect(harness.state.resumeCandidates[key(surfaceID)]?.sessionRef == "sess-1")
   }
 
+  /// After a reboot the recorded pid is alive on paper (recycled by some
+  /// daemon, `kill` says EPERM) but the agent is gone: boot-time mismatch
+  /// must override the probe, or every dead session badges as running and
+  /// nothing is ever offered for resume.
+  @Test func rebootMakesEveryRecordedPidDeadEvenWhenTheNumberIsLive() {
+    var harness = Harness()
+    let surfaceID = UUID()
+    harness.restoreFromLayouts(
+      [layout(surfaceID: surfaceID, record: record(pids: [getpid()], sessionRef: "sess-1"))],
+      processesSurvived: false)
+    #expect(harness.state.records[key(surfaceID)] == nil)
+    #expect(harness.state.resumeCandidates[key(surfaceID)]?.sessionRef == "sess-1")
+  }
+
+  @Test func bootTimeComparisonTrustsPidsOnlyWithinOneBoot() {
+    #expect(BootSession.processesMaySurvive(recorded: 100, current: 100))
+    #expect(!BootSession.processesMaySurvive(recorded: 100, current: 200))
+    #expect(BootSession.processesMaySurvive(recorded: nil, current: 200))
+    #expect(BootSession.processesMaySurvive(recorded: 100, current: nil))
+  }
+
+  @Test func rotateRecordedBootTimeReturnsPreviousAndStoresCurrent() throws {
+    let defaults = try #require(UserDefaults(suiteName: "BootSessionTests.\(UUID().uuidString)"))
+    #expect(BootSession.rotateRecordedBootTime(in: defaults) == nil)
+    let current = try #require(BootSession.currentBootTime())
+    #expect(defaults.object(forKey: BootSession.defaultsKey) as? Int == current)
+    #expect(BootSession.rotateRecordedBootTime(in: defaults) == current)
+  }
+
   @Test func deadPidsWithoutSessionRefAreNotCandidates() {
     var harness = Harness()
     let surfaceID = UUID()
@@ -372,26 +401,14 @@ struct AgentSessionResumeTests {
 
     @MainActor mutating func restoreFromLayouts(
       _ layouts: [TerminalLayoutSnapshot],
-      offersResume: Bool = true
+      offersResume: Bool = true,
+      processesSurvived: Bool = true
     ) {
       let staged = AgentPresenceFeature.stageRestore(fromLayouts: layouts)
-      var checked: [AgentPresenceFeature.PresenceKey: AgentPresenceFeature.RestoredRecord] = [:]
-      var candidates: [AgentPresenceFeature.PresenceKey: AgentPresenceFeature.ResumeCandidate] = [:]
-      for (key, stage) in staged {
-        let alive = stage.pids.filter { AgentPresenceFeature.isAlive($0) }
-        guard alive.isEmpty else {
-          checked[key] = AgentPresenceFeature.RestoredRecord(
-            alivePids: alive, activity: stage.activity, isDoneUnseen: stage.isDoneUnseen,
-            sessionRef: stage.sessionRef)
-          continue
-        }
-        guard offersResume, let ref = stage.sessionRef,
-          AgentResumeCommand.command(agent: key.agent, sessionRef: ref) != nil
-        else { continue }
-        candidates[key] = AgentPresenceFeature.ResumeCandidate(
-          sessionRef: ref, lastActivity: stage.activity)
-      }
-      send(.restoreFromSnapshotChecked(records: checked, resumeCandidates: candidates))
+      let checked = AgentPresenceFeature.checkRestore(
+        staged: staged, offersResume: offersResume,
+        isAlive: processesSurvived ? AgentPresenceFeature.isAlive : { _ in false })
+      send(.restoreFromSnapshotChecked(records: checked.records, resumeCandidates: checked.resumeCandidates))
     }
   }
 }

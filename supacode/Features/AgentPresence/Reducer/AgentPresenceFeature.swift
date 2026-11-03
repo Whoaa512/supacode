@@ -167,7 +167,10 @@ struct AgentPresenceFeature {
     /// spent. Dropped rather than kept pending: the relaunched agent re-reports
     /// its own session ref, and a lingering offer would type the command twice.
     case resumeCandidateConsumed(key: PresenceKey)
-    case restoreFromSnapshot(staged: [PresenceKey: StagedRestore])
+    /// `processesSurvived` is false when the machine rebooted since the snapshot
+    /// was written: every persisted pid is then dead by definition, and probing
+    /// it would only find whatever unrelated process recycled the number.
+    case restoreFromSnapshot(staged: [PresenceKey: StagedRestore], processesSurvived: Bool = true)
     case restoreFromSnapshotChecked(
       records: [PresenceKey: RestoredRecord], resumeCandidates: [PresenceKey: ResumeCandidate])
 
@@ -282,32 +285,18 @@ struct AgentPresenceFeature {
         state.resumeCandidates.removeValue(forKey: key)
         return .none
 
-      case .restoreFromSnapshot(let staged):
+      case .restoreFromSnapshot(let staged, let processesSurvived):
         guard !staged.isEmpty else {
           return .send(.restoreFromSnapshotChecked(records: [:], resumeCandidates: [:]))
         }
         @Shared(.settingsFile) var settingsFile
         let offersResume = settingsFile.global.resumeAgentsOnRestore
         return .run { send in
-          var checked: [PresenceKey: RestoredRecord] = [:]
-          var candidates: [PresenceKey: ResumeCandidate] = [:]
-          for (key, stage) in staged {
-            let alive = stage.pids.filter { Self.isAlive($0) }
-            guard alive.isEmpty else {
-              checked[key] = RestoredRecord(
-                alivePids: alive, activity: stage.activity, isDoneUnseen: stage.isDoneUnseen,
-                sessionRef: stage.sessionRef)
-              continue
-            }
-            // Every pid dead + a resumable ref is exactly the "the process didn't
-            // survive" signal. Resumability is checked here so an agent kind with
-            // no resume CLI never becomes a candidate the user can't act on.
-            guard offersResume, let ref = stage.sessionRef,
-              AgentResumeCommand.command(agent: key.agent, sessionRef: ref) != nil
-            else { continue }
-            candidates[key] = ResumeCandidate(sessionRef: ref, lastActivity: stage.activity)
-          }
-          await send(.restoreFromSnapshotChecked(records: checked, resumeCandidates: candidates))
+          let checked = Self.checkRestore(
+            staged: staged, offersResume: offersResume,
+            isAlive: processesSurvived ? Self.isAlive : { _ in false })
+          await send(
+            .restoreFromSnapshotChecked(records: checked.records, resumeCandidates: checked.resumeCandidates))
         }
 
       case .restoreFromSnapshotChecked(let records, let candidates):
@@ -693,6 +682,33 @@ struct AgentPresenceFeature {
     let activity: Activity
     var isDoneUnseen = false
     var sessionRef: String?
+  }
+
+  /// Sorts staged records into survivors and resume candidates. A record with
+  /// any live pid is restored as-is; one whose pids are all dead becomes a
+  /// candidate only when the user asked for offers, it carries a ref, and its
+  /// agent has a resume CLI, so a candidate is never one the user can't act on.
+  nonisolated static func checkRestore(
+    staged: [PresenceKey: StagedRestore],
+    offersResume: Bool,
+    isAlive: (pid_t) -> Bool
+  ) -> (records: [PresenceKey: RestoredRecord], resumeCandidates: [PresenceKey: ResumeCandidate]) {
+    var checked: [PresenceKey: RestoredRecord] = [:]
+    var candidates: [PresenceKey: ResumeCandidate] = [:]
+    for (key, stage) in staged {
+      let alive = stage.pids.filter(isAlive)
+      guard alive.isEmpty else {
+        checked[key] = RestoredRecord(
+          alivePids: alive, activity: stage.activity, isDoneUnseen: stage.isDoneUnseen,
+          sessionRef: stage.sessionRef)
+        continue
+      }
+      guard offersResume, let ref = stage.sessionRef,
+        AgentResumeCommand.command(agent: key.agent, sessionRef: ref) != nil
+      else { continue }
+      candidates[key] = ResumeCandidate(sessionRef: ref, lastActivity: stage.activity)
+    }
+    return (checked, candidates)
   }
 
   /// Build the staged-restore dict from the persisted layouts file. No

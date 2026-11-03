@@ -498,11 +498,14 @@ struct AppFeature {
             // from embedded records. Races with `.task` under `.merge`; the
             // `repositoriesChanged` handler drains layout-seeded surfaces if restore wins.
             @Dependency(\.defaultAppStorage) var defaults
+            let recordedBoot = BootSession.rotateRecordedBootTime(in: defaults)
             switch TaskLayoutsFile.readPersisted(from: defaults) {
             case .file(let layouts):
               let staged = AgentPresenceFeature.stageRestore(from: layouts)
               await terminalClient.reapOrphanSessions(layouts.allKnownSurfaceIDs)
-              await send(.agentPresence(.restoreFromSnapshot(staged: staged)))
+              let survived = BootSession.processesMaySurvive(
+                recorded: recordedBoot, current: BootSession.currentBootTime())
+              await send(.agentPresence(.restoreFromSnapshot(staged: staged, processesSurvived: survived)))
             case .absent:
               // A fresh start owns nothing; stray supa-* sessions are orphans.
               await terminalClient.reapOrphanSessions([])
