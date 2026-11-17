@@ -316,6 +316,8 @@ struct TerminalContentBuilder {
   var onDidStart: (ContentRequest) -> Void = { _ in }
   /// Resolves a launch-restore disk replay after the live-zmx probe completes.
   var initialScrollbackPath: (UUID) -> String?
+  /// Input asked for this surface while it was not live, handed over once.
+  var pendingInput: (UUID) -> String? = { _ in nil }
 
   func factory() -> LayoutContentFactory {
     LayoutContentFactory { request in
@@ -387,7 +389,7 @@ struct TerminalContentBuilder {
           runtime: runtime,
           workingDirectory: plan.workingDirectory,
           command: plan.command,
-          initialInput: plan.initialInput,
+          initialInput: plan.initialInput ?? pendingInput(request.contentID.rawValue),
           environmentVariables: plan.environment,
           commandWrapper: plan.commandWrapper,
           usesZmx: plan.usesZmx,

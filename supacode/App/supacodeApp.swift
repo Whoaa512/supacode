@@ -447,6 +447,9 @@ struct SupacodeApp: App {
       },
       initialScrollbackPath: { [weak terminalManager] surfaceID in
         terminalManager?.initialScrollbackPath(for: surfaceID)
+      },
+      pendingInput: { [weak terminalManager] surfaceID in
+        terminalManager?.takePendingInput(for: surfaceID)
       }
     ).factory()
   }

@@ -2346,6 +2346,48 @@ struct WorktreeTerminalManagerTransferTests {
     #expect(harness.manager.selectedLayoutID != task, "nothing selected the task")
   }
 
+  /// Input for a surface that is not live (a task restored at launch and not
+  /// shown yet) is held for that surface and typed when it spawns, once.
+  @Test(.dependencies) func focusInputForASurfaceThatIsNotLiveIsHeldUntilItSpawns() async {
+    let harness = await makeHarness { state in
+      Self.listDirectory(&state)
+      state.repositories.reconcileSidebarForTesting()
+    }
+    let task = LayoutID(task: UUID())
+    let dormant = await seedStoredTask(task, in: harness)
+    let context = DirectoryContext(worktree: Self.directory)
+
+    harness.manager.handleCommand(
+      .focusSurface(task, context, tabID: TabID(rawValue: dormant), surfaceID: dormant, input: "pi --session x"))
+
+    #expect(harness.manager.hostIfExists(for: task) == nil, "typing attached a host")
+    #expect(harness.manager.takePendingInput(for: dormant) == "pi --session x\n")
+    #expect(harness.manager.takePendingInput(for: dormant) == nil, "typed once")
+  }
+
+  /// Input aimed at a surface the task does not hold, or at a task that is
+  /// gone, is dropped: nothing is left to type into a surface made later.
+  @Test(.dependencies) func focusInputForASurfaceTheTaskDoesNotHoldIsDropped() async {
+    let harness = await makeHarness { state in
+      Self.listDirectory(&state)
+      state.repositories.reconcileSidebarForTesting()
+    }
+    let task = LayoutID(task: UUID())
+    let dormant = await seedStoredTask(task, in: harness)
+    let context = DirectoryContext(worktree: Self.directory)
+    let stranger = UUID()
+
+    harness.manager.handleCommand(
+      .focusSurface(task, context, tabID: TabID(rawValue: stranger), surfaceID: stranger, input: "pi --session x"))
+    harness.manager.handleCommand(
+      .focusSurface(
+        LayoutID(task: UUID()), context, tabID: TabID(rawValue: dormant), surfaceID: dormant,
+        input: "pi --session x"))
+
+    #expect(harness.manager.takePendingInput(for: stranger) == nil)
+    #expect(harness.manager.takePendingInput(for: dormant) == nil)
+  }
+
   /// The user picks the hydrated task in the sidebar: the selection landing
   /// on it is the one path that gives it its host, and the show that follows
   /// finds that host.

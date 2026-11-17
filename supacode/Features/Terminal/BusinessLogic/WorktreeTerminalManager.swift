@@ -99,6 +99,8 @@ final class WorktreeTerminalManager {
   @ObservationIgnored private(set) var liveZmxSessionNames: Set<String>?
   private(set) var hasResolvedLiveZmxSessions: Bool
   @ObservationIgnored private var fullyPrunedRestoreIDs: Set<LayoutID> = []
+  /// Input asked for a surface that was not live then, typed when it spawns.
+  @ObservationIgnored private var pendingSurfaceInput: [UUID: String] = [:]
   /// Remote hosts of tasks removed when their last tab closed. The close's
   /// session kill runs after the host is gone and still has to reach it.
   @ObservationIgnored private var remoteHostsOfEmptiedTasks: [LayoutID: RemoteHost] = [:]
@@ -1698,12 +1700,18 @@ final class WorktreeTerminalManager {
     // must not come back as an empty layout with a host.
     guard existingTask(layoutID, command: "focusSurface") else { return }
     // Surface-first: the tab ID is a hint; the surface's actual owner wins.
-    guard let owningTab = owningTab(of: surfaceID, in: layoutID) ?? presentTab(tabID, in: layoutID) else {
+    let surfaceTab = owningTab(of: surfaceID, in: layoutID)
+    guard let owningTab = surfaceTab ?? presentTab(tabID, in: layoutID) else {
       terminalLogger.warning("focusSurface: surface \(surfaceID) not found in worktree \(layoutID).")
       return
     }
     sendLayout(layoutID, .wakeTab(id: owningTab))
     sendLayout(layoutID, .selectTab(id: owningTab))
+    // The input is for the surface asked for. One that is not live (its task
+    // not shown this run, its tab hibernated) types it when it spawns.
+    if let input, !input.isEmpty, surfaceTab != nil, hosts[layoutID]?.liveSurface(surfaceID) == nil {
+      pendingSurfaceInput[surfaceID] = input + "\n"
+    }
     // A task not shown this run has no host to focus: the tab is picked, and
     // the selection that provisions the task shows it on that tab.
     guard let host = existingHost(for: layoutID, command: "focusSurface") else { return }
@@ -1711,9 +1719,19 @@ final class WorktreeTerminalManager {
     // A hibernated or not yet mounted surface has nothing to ask: latch the
     // request so it lands once the renderer is live and its window is key.
     host.focusSelectedTab()
-    if let input, !input.isEmpty {
+    guard let input, !input.isEmpty, pendingSurfaceInput[surfaceID] == nil else { return }
+    guard let surface = host.liveSurface(surfaceID) else {
+      // Only the tab was found: the input goes to whatever it has focused.
       host.focusAndInsertText(input + "\r")
+      return
     }
+    surface.sendText(input + "\r")
+  }
+
+  /// The input held for a surface that was not live when it was asked for,
+  /// handed over once: the spawning surface types it as its initial input.
+  func takePendingInput(for surfaceID: UUID) -> String? {
+    pendingSurfaceInput.removeValue(forKey: surfaceID)
   }
 
   /// Whether the task still owns a tab, read from the store now.
@@ -2835,6 +2853,7 @@ final class WorktreeTerminalManager {
   }
 
   private func handleSurfacesClosed(layoutID: LayoutID, surfaceIDs: Set<UUID>) {
+    for surfaceID in surfaceIDs { pendingSurfaceInput.removeValue(forKey: surfaceID) }
     ScrollbackPersistence.removeFiles(surfaceIDs: surfaceIDs)
     emit(.surfacesClosed(layoutID: layoutID, surfaceIDs))
   }
