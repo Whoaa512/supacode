@@ -290,6 +290,10 @@ extension AppFeature {
       case .repositories(.delegate(.detachTab(let source, let tabID))):
         return .send(.detachTab(source, tabID: tabID))
 
+      case .repositories(.activateSession(let id)),
+        .repositories(.sessionItems(.element(id: let id, action: .activate))):
+        return Self.resumeDeadPrimary(of: id, state: state)
+
       case .repositories(.delegate(.resumeSession(let key, let task))):
         if let pending = task ?? Self.taskLed(by: key, state: state), state.pendingSettleCloses.contains(pending) {
           return Self.undoSettle(pending, state: &state)
@@ -886,6 +890,40 @@ extension AppFeature {
     }
     state.repositories.selectSessionRow(rowID)
     return focusSession(primary, state: state)
+  }
+
+  /// A task row opened while its primary lies dead in one of the task's tabs:
+  /// the process went with the last run (a reboot, a crash) and the tab came
+  /// back as a bare shell. The row's own activation shows the task; this
+  /// picks that tab and types the session's native resume command into it.
+  /// Only the primary, and only from the offer made at restore, so a shell
+  /// the user left after quitting the agent is never typed into, and the
+  /// spent offer makes a second click a plain show.
+  static func resumeDeadPrimary(of rowID: SessionRowID, state: State) -> Effect<Action> {
+    guard case .task(let layoutID) = rowID, !state.pendingSettleCloses.contains(layoutID),
+      let primary = primarySession(of: layoutID, state: state),
+      !liveSessionKeys(state: state).contains(primary)
+    else { return .none }
+    let index = surfaceIndex(state: state)
+    let offer = state.agentPresence.resumeCandidates
+      .filter { key, candidate in
+        index[key.surfaceID]?.layoutID == layoutID
+          && SessionKey(harness: key.agent, sessionID: candidate.sessionRef) == primary
+      }
+      .min { $0.key.surfaceID.uuidString < $1.key.surfaceID.uuidString }
+    guard let offer, let entry = index[offer.key.surfaceID],
+      let command = AgentResumeCommand.command(agent: offer.key.agent, sessionRef: offer.value.sessionRef)
+    else { return .none }
+    @Dependency(TerminalClient.self) var terminalClient
+    let context = directoryContext(forTask: layoutID, directoryID: entry.directoryID, state: state)
+    let surfaceID = offer.key.surfaceID
+    return .merge(
+      .send(.agentPresence(.resumeCandidateConsumed(key: offer.key))),
+      .run { _ in
+        await terminalClient.send(
+          .focusSurface(layoutID, context, tabID: entry.tabID, surfaceID: surfaceID, input: command))
+      }
+    )
   }
 
   /// Where the task's primary session runs right now, within the task. Nil

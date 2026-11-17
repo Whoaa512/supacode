@@ -3158,6 +3158,115 @@ struct AppFeatureSessionsTests {
     #expect(!recorded.mintedOrResumed)
   }
 
+  // MARK: - A task row resumes the primary that died with the last run
+
+  /// The stored task `fourth` as a reboot leaves it: its tab restored, its
+  /// primary's process gone, the session offered for resume on that tab.
+  private func fourthWithADeadPrimary() -> AppFeature.State {
+    var state = sixTasksOnTwoDirectories()
+    state.repositories.$persistedLayouts = SharedReader(
+      value: TaskLayoutsFile(tasks: [
+        fourth.persistenceKey: TaskRecord(
+          id: fourth, directory: TaskRecord.Directory(worktreeID: otherWorktree.id),
+          layout: agentTask(fourth, surface: fourthSurface).layout,
+          sessions: [SessionKey(harness: .pi, sessionID: "four")], createdAt: Date(timeIntervalSince1970: 7))
+      ]))
+    state.agentPresence.resumeCandidates[.init(agent: .pi, surfaceID: fourthSurface)] =
+      AgentPresenceFeature.ResumeCandidate(sessionRef: "four", lastActivity: .idle)
+    return state
+  }
+
+  private func resumeInputs(_ recorded: Recorded) -> [TerminalClient.Command] {
+    recorded.commands.value.filter {
+      if case .focusSurface(_, _, _, _, .some) = $0 { true } else { false }
+    }
+  }
+
+  @Test(.dependencies) func activatingATaskRowResumesThePrimaryThatDiedInItsTab() async {
+    let recorded = Recorded()
+    let store = taskStore(withRows(fourthWithADeadPrimary()), recorded: recorded)
+
+    await store.send(.repositories(.activateSession(.task(fourth))))
+    await store.finish()
+    await store.skipReceivedActions(strict: false)
+
+    #expect(
+      resumeInputs(recorded) == [
+        .focusSurface(
+          fourth, DirectoryContext(worktree: otherWorktree), tabID: TabID(rawValue: fourthSurface),
+          surfaceID: fourthSurface, input: "pi --session four")
+      ])
+    #expect(store.state.agentPresence.resumeCandidates.isEmpty, "the offer is spent: a second click types nothing")
+    #expect(store.state.repositories.selectedTaskID == fourth)
+    #expect(!recorded.mintedOrResumed, "resumed in the tab it ran in, no new tab")
+
+    await store.send(.repositories(.activateSession(.task(fourth))))
+    await store.finish()
+    await store.skipReceivedActions(strict: false)
+    #expect(resumeInputs(recorded).count == 1)
+  }
+
+  @Test(.dependencies) func activatingATaskRowWithNoDeadPrimaryTypesNothing() async {
+    var initial = fourthWithADeadPrimary()
+    initial.agentPresence.resumeCandidates = [:]
+    let recorded = Recorded()
+    let store = taskStore(withRows(initial), recorded: recorded)
+
+    await store.send(.repositories(.activateSession(.task(fourth))))
+    await store.finish()
+    await store.skipReceivedActions(strict: false)
+
+    #expect(resumeInputs(recorded).isEmpty)
+    #expect(
+      recorded.commands.value.contains(.showTask(fourth, DirectoryContext(worktree: otherWorktree), focusing: true)))
+  }
+
+  /// A candidate for a session that is not the task's primary (a tangent, or
+  /// a session the task never listed) is left to `supacode agent resume`.
+  @Test(.dependencies) func activatingATaskRowLeavesADeadTangentAlone() async {
+    var initial = fourthWithADeadPrimary()
+    initial.agentPresence.resumeCandidates = [
+      .init(agent: .pi, surfaceID: fourthSurface):
+        AgentPresenceFeature.ResumeCandidate(sessionRef: "tangent", lastActivity: .idle)
+    ]
+    let recorded = Recorded()
+    let store = taskStore(withRows(initial), recorded: recorded)
+
+    await store.send(.repositories(.activateSession(.task(fourth))))
+    await store.finish()
+    await store.skipReceivedActions(strict: false)
+
+    #expect(resumeInputs(recorded).isEmpty)
+    #expect(store.state.agentPresence.resumeCandidates.count == 1)
+  }
+
+  /// The primary came back in another task: it is never started twice.
+  @Test(.dependencies) func activatingATaskRowNeverResumesAPrimaryRunningElsewhere() async {
+    var initial = fourthWithADeadPrimary()
+    initial.agentPresence.records[.init(agent: .pi, surfaceID: fifthSurface)] = record(ref: "four")
+    let recorded = Recorded()
+    let store = taskStore(withRows(initial), recorded: recorded)
+
+    await store.send(.repositories(.activateSession(.task(fourth))))
+    await store.finish()
+    await store.skipReceivedActions(strict: false)
+
+    #expect(resumeInputs(recorded).isEmpty)
+  }
+
+  /// Walking the rows by keyboard shows each task; only opening one resumes.
+  @Test(.dependencies) func cyclingOntoATaskRowNeverResumes() async {
+    let recorded = Recorded()
+    let store = taskStore(withRows(fourthWithADeadPrimary()), recorded: recorded)
+
+    await store.send(.repositories(.delegate(.focusTask(fourth, directory: otherWorktree.id))))
+    await store.finish()
+    await store.skipReceivedActions(strict: false)
+
+    #expect(resumeInputs(recorded).isEmpty)
+    #expect(store.state.agentPresence.resumeCandidates.count == 1)
+  }
+
   private let orphanShell = LayoutID(task: UUID(uuidString: "00000000-0000-0000-0000-0000000000A3")!)
   private let orphanAgent = LayoutID(task: UUID(uuidString: "00000000-0000-0000-0000-0000000000A4")!)
   private let orphanShellSurface = UUID(uuidString: "00000000-0000-0000-0000-0000000000B3")!

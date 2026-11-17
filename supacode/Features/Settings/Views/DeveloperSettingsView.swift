@@ -34,8 +34,8 @@ struct DeveloperSettingsView: View {
           Text("Offer to resume dead agent sessions")
           Text(
             "Remember the native session id of an agent whose process didn't survive, so "
-              + "`supacode agent resume` can relaunch it. Supacode never types the resume "
-              + "command on its own.")
+              + "opening its task or `supacode agent resume` can relaunch it. Supacode never "
+              + "types the resume command on its own.")
         }
       } footer: {
         Text("These features require an installed agent integration.")
