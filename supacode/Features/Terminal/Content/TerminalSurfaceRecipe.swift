@@ -384,12 +384,16 @@ struct TerminalContentBuilder {
             initialScrollbackPath: scrollbackPath
           )
         )
+        // Always taken, so input held for this surface is typed by this
+        // spawn or not at all, never by a later one.
+        let held = pendingInput(request.contentID.rawValue)
+        let initialInput = [plan.initialInput, held].compactMap { $0 }.joined()
         let view = GhosttySurfaceView(
           id: request.contentID.rawValue,
           runtime: runtime,
           workingDirectory: plan.workingDirectory,
           command: plan.command,
-          initialInput: plan.initialInput ?? pendingInput(request.contentID.rawValue),
+          initialInput: initialInput.isEmpty ? nil : initialInput,
           environmentVariables: plan.environment,
           commandWrapper: plan.commandWrapper,
           usesZmx: plan.usesZmx,

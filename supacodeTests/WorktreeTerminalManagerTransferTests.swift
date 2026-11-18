@@ -2384,6 +2384,11 @@ struct WorktreeTerminalManagerTransferTests {
         LayoutID(task: UUID()), context, tabID: TabID(rawValue: dormant), surfaceID: dormant,
         input: "pi --session x"))
 
+    // The tab is still there, the surface asked for is not: the input is
+    // not handed to whatever that tab holds instead.
+    harness.manager.handleCommand(
+      .focusSurface(task, context, tabID: TabID(rawValue: dormant), surfaceID: stranger, input: "pi --session x"))
+
     #expect(harness.manager.takePendingInput(for: stranger) == nil)
     #expect(harness.manager.takePendingInput(for: dormant) == nil)
   }

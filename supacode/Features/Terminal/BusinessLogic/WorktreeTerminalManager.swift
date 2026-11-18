@@ -1707,10 +1707,15 @@ final class WorktreeTerminalManager {
     }
     sendLayout(layoutID, .wakeTab(id: owningTab))
     sendLayout(layoutID, .selectTab(id: owningTab))
-    // The input is for the surface asked for. One that is not live (its task
-    // not shown this run, its tab hibernated) types it when it spawns.
-    if let input, !input.isEmpty, surfaceTab != nil, hosts[layoutID]?.liveSurface(surfaceID) == nil {
-      pendingSurfaceInput[surfaceID] = input + "\n"
+    // The input is for the surface asked for and no other: a live one gets it
+    // now, one that is not (its task not shown this run, its tab hibernated)
+    // types it when it spawns, and one that is gone gets it typed nowhere.
+    if let input, !input.isEmpty, surfaceTab != nil {
+      if let surface = hosts[layoutID]?.liveSurface(surfaceID) {
+        surface.sendText(input + "\r")
+      } else {
+        pendingSurfaceInput[surfaceID] = input + "\n"
+      }
     }
     // A task not shown this run has no host to focus: the tab is picked, and
     // the selection that provisions the task shows it on that tab.
@@ -1719,13 +1724,6 @@ final class WorktreeTerminalManager {
     // A hibernated or not yet mounted surface has nothing to ask: latch the
     // request so it lands once the renderer is live and its window is key.
     host.focusSelectedTab()
-    guard let input, !input.isEmpty, pendingSurfaceInput[surfaceID] == nil else { return }
-    guard let surface = host.liveSurface(surfaceID) else {
-      // Only the tab was found: the input goes to whatever it has focused.
-      host.focusAndInsertText(input + "\r")
-      return
-    }
-    surface.sendText(input + "\r")
   }
 
   /// The input held for a surface that was not live when it was asked for,
@@ -2884,6 +2882,7 @@ final class WorktreeTerminalManager {
     terminalLogger.info(
       "Pruning \(prunedIDs.count) bare surface(s) from restore for worktree \(layoutID)")
     ScrollbackPersistence.removeFiles(surfaceIDs: prunedIDs)
+    for surfaceID in prunedIDs { pendingSurfaceInput.removeValue(forKey: surfaceID) }
     let liveSessionNames = liveZmxSessionNames ?? []
     let livePrunedSessionNames = prunedIDs.map(ZmxSessionID.make(surfaceID:)).filter {
       liveSessionNames.contains($0)
