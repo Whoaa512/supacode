@@ -329,10 +329,12 @@ struct AgentPresenceFeature {
       return ref != current
     }
     @Dependency(\.processAncestry) var processAncestry
-    return state.records.contains {
-      $0.key.surfaceID == event.surfaceID
-        && $0.value.isFromNestedAgent(event, isDescendant: processAncestry.isDescendant)
-    }
+    let owners = state.records.filter { $0.key.surfaceID == event.surfaceID && !$0.value.pids.isEmpty }
+    // A process that is gone has no parent left to walk to. A sub-agent that
+    // failed fast has exited before its last reports are read; it is not the
+    // session of a surface whose own agent is still tracked.
+    if !owners.isEmpty, !processAncestry.isRunning(pid) { return true }
+    return owners.contains { $0.value.isFromNestedAgent(event, isDescendant: processAncestry.isDescendant) }
   }
 
   /// Whether applying this event leaves its session ref on the surface's

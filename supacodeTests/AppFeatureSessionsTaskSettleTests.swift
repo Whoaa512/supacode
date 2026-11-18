@@ -134,6 +134,7 @@ struct AppFeatureSessionsTaskSettleTests {
   private func store(
     _ initial: AppFeature.State, recorded: Recorded,
     isDescendant: @escaping @Sendable (pid_t, pid_t) -> Bool = { _, _ in false },
+    isRunning: @escaping @Sendable (pid_t) -> Bool = { _ in true },
     clock: any Clock<Duration> = ImmediateClock(),
     settleGrace: Int = 0
   ) -> TestStoreOf<AppFeature> {
@@ -155,6 +156,7 @@ struct AppFeatureSessionsTaskSettleTests {
       $0.worktreeInfoWatcher.send = { _ in }
       $0[LayoutChangeObserver.self].sessionsChanged = { id in recorded.written.withValue { $0.append(id) } }
       $0.processAncestry.isDescendant = isDescendant
+      $0.processAncestry.isRunning = isRunning
       $0[ContentSessionKiller.self] = ContentSessionKiller(kill: { _, _ in })
       $0[LayoutContentFactory.self] = LayoutContentFactory { request in
         InertTabContent(id: request.contentID, state: request.content)
@@ -621,6 +623,26 @@ struct AppFeatureSessionsTaskSettleTests {
     #expect(store.state.branchCaptureQueue.isEmpty)
     #expect(!store.state.branchCaptureInFlight, "no branch is captured for it")
     #expect(store.state.repositories.sessionItems[id: .implicit(key("child", .claude))] == nil)
+    #expect(store.state.endedSessions.isEmpty)
+  }
+
+  /// A sub-agent that failed fast is gone by the time its last reports are
+  /// read, so nothing can say whose child it was. A process that no longer
+  /// runs is not the session on a surface whose own agent still does.
+  @Test(.dependencies) func aReportFromAProcessThatAlreadyExitedLeavesTheSurfacesSessionAlone() async {
+    let recorded = Recorded()
+    let store = store(state(), recorded: recorded, isRunning: { $0 != 22 })
+    let presence = store.state.agentPresence
+
+    await send("session_start", on: primarySurface, ref: "child", pid: 22, to: store)
+    await send("busy", on: primarySurface, ref: "child", pid: 22, to: store)
+    await send("idle", on: primarySurface, ref: "child", pid: 22, to: store)
+    await send("session_end", on: primarySurface, ref: "child", pid: 22, reason: "quit", to: store)
+
+    #expect(store.state.agentPresence.records == presence.records, "the parent's record keeps its ref and pids")
+    #expect(store.state.terminals.members[task] == [.session(key("a"))], "the child is no member")
+    #expect(store.state.repositories.sessions.isEmpty, "nothing settles")
+    #expect(store.state.repositories.sessionItems[id: .implicit(key("child"))] == nil)
     #expect(store.state.endedSessions.isEmpty)
   }
 

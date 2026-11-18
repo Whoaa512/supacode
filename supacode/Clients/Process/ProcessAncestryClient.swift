@@ -4,19 +4,25 @@ import Dependencies
 /// Whether one local process was started, directly or not, by another.
 nonisolated struct ProcessAncestryClient: Sendable {
   var isDescendant: @Sendable (_ pid: pid_t, _ ancestor: pid_t) -> Bool
+  /// Whether the process still exists. One that is gone has no parent left
+  /// to walk to, so `isDescendant` cannot answer for it.
+  var isRunning: @Sendable (_ pid: pid_t) -> Bool = { _ in true }
 }
 
 extension ProcessAncestryClient: DependencyKey {
-  static let liveValue = ProcessAncestryClient { pid, ancestor in
-    var current = pid
-    // Bounded: a process tree is shallow, and a pid recycled mid-walk must not loop.
-    for _ in 0..<64 {
-      guard let parent = parentPID(of: current), parent > 1 else { return false }
-      if parent == ancestor { return true }
-      current = parent
-    }
-    return false
-  }
+  static let liveValue = ProcessAncestryClient(
+    isDescendant: { pid, ancestor in
+      var current = pid
+      // Bounded: a process tree is shallow, and a pid recycled mid-walk must not loop.
+      for _ in 0..<64 {
+        guard let parent = parentPID(of: current), parent > 1 else { return false }
+        if parent == ancestor { return true }
+        current = parent
+      }
+      return false
+    },
+    isRunning: { parentPID(of: $0) != nil }
+  )
 
   static let testValue = ProcessAncestryClient { _, _ in false }
 
