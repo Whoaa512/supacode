@@ -905,20 +905,26 @@ extension AppFeature {
       !liveSessionKeys(state: state).contains(primary)
     else { return .none }
     let index = surfaceIndex(state: state)
-    let offer = state.agentPresence.resumeCandidates
+    let offers = state.agentPresence.resumeCandidates
       .filter { key, candidate in
         index[key.surfaceID]?.layoutID == layoutID
           && SessionKey(harness: key.agent, sessionID: candidate.sessionRef) == primary
       }
-      .min { $0.key.surfaceID.uuidString < $1.key.surfaceID.uuidString }
-    guard let offer, let entry = index[offer.key.surfaceID],
-      let command = AgentResumeCommand.command(agent: offer.key.agent, sessionRef: offer.value.sessionRef)
+      .keys.sorted { $0.surfaceID.uuidString < $1.surfaceID.uuidString }
+    // A tab another agent has since started in is no shell to type a
+    // command into. Every offer for the primary is spent with the one used,
+    // so it is started once however many tabs it died in.
+    let target = offers.first { state.agentPresence.bySurface[$0.surfaceID] == nil }
+    let spent = Effect<Action>.merge(offers.map { .send(.agentPresence(.resumeCandidateConsumed(key: $0))) })
+    guard let target, let entry = index[target.surfaceID],
+      let sessionRef = state.agentPresence.resumeCandidates[target]?.sessionRef,
+      let command = AgentResumeCommand.command(agent: target.agent, sessionRef: sessionRef)
     else { return .none }
     @Dependency(TerminalClient.self) var terminalClient
     let context = directoryContext(forTask: layoutID, directoryID: entry.directoryID, state: state)
-    let surfaceID = offer.key.surfaceID
+    let surfaceID = target.surfaceID
     return .merge(
-      .send(.agentPresence(.resumeCandidateConsumed(key: offer.key))),
+      spent,
       .run { _ in
         await terminalClient.send(
           .focusSurface(layoutID, context, tabID: entry.tabID, surfaceID: surfaceID, input: command))
