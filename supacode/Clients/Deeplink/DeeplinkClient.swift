@@ -50,7 +50,7 @@ private nonisolated enum DeeplinkParser {
     case "agent":
       return parseAgent(pathSegments: pathSegments, queryItems: queryItems)
     case "session":
-      return parseSession(pathSegments: pathSegments)
+      return parseSession(pathSegments: pathSegments, queryItems: queryItems)
     case "help":
       return .help
     case "settings":
@@ -120,7 +120,7 @@ private nonisolated enum DeeplinkParser {
 
   // MARK: - Session.
 
-  private static func parseSession(pathSegments: [String]) -> Deeplink? {
+  private static func parseSession(pathSegments: [String], queryItems: [URLQueryItem]) -> Deeplink? {
     guard pathSegments.count == 2 else {
       logger.warning("Session deeplink requires session id and action")
       return nil
@@ -136,7 +136,7 @@ private nonisolated enum DeeplinkParser {
     }
     let action: Deeplink.SessionAction
     switch pathSegments[1] {
-    case "settle": action = .settle
+    case "settle": action = .settle(close: parseBoolFlag("close", from: queryItems))
     case "unsettle": action = .unsettle
     default:
       logger.warning("Unrecognized session action: \(pathSegments[1])")

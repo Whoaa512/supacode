@@ -861,7 +861,8 @@ extension AppFeature {
       return .none
     }
     switch action {
-    case .settle: return .send(.repositories(.settleSession(key)))
+    case .settle(close: true): return settleAndCloseSession(key, state: &state)
+    case .settle(close: false): return .send(.repositories(.settleSession(key)))
     case .unsettle: return unsettleSession(key, state: &state)
     }
   }

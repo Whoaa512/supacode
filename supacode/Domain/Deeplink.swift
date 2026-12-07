@@ -53,7 +53,7 @@ enum Deeplink: Equatable, Sendable {
   }
 
   enum SessionAction: Equatable, Sendable {
-    case settle
+    case settle(close: Bool)
     case unsettle
   }
 

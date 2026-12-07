@@ -45,7 +45,7 @@ struct SessionCLITests {
     state.repositories.$sessions = Shared(value: [:])
     let store = TestStore(initialState: state) { AppFeature() }
     store.exhaustivity = .off
-    for action in [Deeplink.SessionAction.settle, .unsettle] {
+    for action in [Deeplink.SessionAction.settle(close: false), .settle(close: true), .unsettle] {
       let pipe = Pipe()
       let writer = dup(pipe.fileHandleForWriting.fileDescriptor)
       try #require(writer >= 0)
@@ -143,7 +143,13 @@ struct SessionCLITests {
 
     #expect(
       client.parse(URL(string: "supacode://session/pi%3Aabc/settle")!)
-        == .session(key: SessionKey(rawValue: "pi:abc"), action: .settle))
+        == .session(key: SessionKey(rawValue: "pi:abc"), action: .settle(close: false)))
+    #expect(
+      client.parse(URL(string: "supacode://session/pi%3Aabc/settle?close=true")!)
+        == .session(key: SessionKey(rawValue: "pi:abc"), action: .settle(close: true)))
+    #expect(
+      client.parse(URL(string: "supacode://session/pi%3Aabc/settle?close=nope")!)
+        == .session(key: SessionKey(rawValue: "pi:abc"), action: .settle(close: false)))
     #expect(
       client.parse(URL(string: "supacode://session/pi%3Aabc/unsettle")!)
         == .session(key: SessionKey(rawValue: "pi:abc"), action: .unsettle))

@@ -77,8 +77,8 @@ nonisolated enum DeeplinkURLBuilder {
 
   // MARK: - Session.
 
-  static func sessionAction(id: String, action: String) -> String {
-    "supacode://session/\(percentEncodePathSegment(id))/\(action)"
+  static func sessionAction(id: String, action: String, close: Bool = false) -> String {
+    "supacode://session/\(percentEncodePathSegment(id))/\(action)\(close ? "?close=true" : "")"
   }
 
   // MARK: - Script.

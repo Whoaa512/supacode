@@ -699,6 +699,27 @@ struct AppFeatureSessionsTaskSettleTests {
     #expect(!AppFeature.isTaskSettled(task, state: store.state))
   }
 
+  @Test(.dependencies) func settleDeeplinkClosesTabsOnlyWhenAskedTo() async {
+    confirmClose(.never)
+    let recorded = Recorded()
+    let store = store(state(second: live("b", pid: 12)), recorded: recorded)
+
+    await store.send(.deeplink(.session(key: key("b"), action: .settle(close: false))))
+    await store.finish()
+    #expect(recorded.closed.value.isEmpty)
+    #expect(settledAt("b", in: store) == now)
+
+    await store.send(.deeplink(.session(key: key("b"), action: .settle(close: true))))
+    await store.finish()
+    #expect(recorded.closed.value == [secondSurface])
+    #expect(!AppFeature.isTaskSettled(task, state: store.state))
+
+    await store.send(.deeplink(.session(key: key("a"), action: .settle(close: true))))
+    await store.finish()
+    #expect(Set(recorded.closed.value) == [primarySurface, secondSurface])
+    #expect(AppFeature.isTaskSettled(task, state: store.state))
+  }
+
   @Test(.dependencies) func aTaskIsSettledExactlyWhenItsCurrentPrimaryIs() {
     var state = state(second: live("b", pid: 12))
     #expect(!AppFeature.isTaskSettled(task, state: state))

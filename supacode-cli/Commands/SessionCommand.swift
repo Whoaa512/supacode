@@ -40,15 +40,22 @@ extension SessionCommand {
   }
 
   struct Settle: ParsableCommand {
-    static let configuration = CommandConfiguration(abstract: "Settle a session without closing anything.")
+    static let configuration = CommandConfiguration(
+      abstract: "Settle a session. Closes nothing unless --close is passed.")
 
     @Argument(help: "Session id (harness:id). Defaults to $SUPACODE_SURFACE_ID.")
     var session: String?
 
+    @Flag(
+      name: .long,
+      help: "Also close the session's tab; on a task's primary session, every tab of the task.")
+    var close = false
+
     @OptionGroup var timeoutOption: TimeoutOption
 
     func run() throws {
-      try SessionCommand.dispatch(action: "settle", explicitSession: session, timeout: timeoutOption.timeout)
+      try SessionCommand.dispatch(
+        action: "settle", explicitSession: session, close: close, timeout: timeoutOption.timeout)
     }
   }
 
@@ -65,10 +72,10 @@ extension SessionCommand {
     }
   }
 
-  static func dispatch(action: String, explicitSession: String?, timeout: Int) throws {
+  static func dispatch(action: String, explicitSession: String?, close: Bool = false, timeout: Int) throws {
     let id = try resolveSessionID(explicitSession, timeout: timeout)
     try Dispatcher.dispatch(
-      deeplinkURL: DeeplinkURLBuilder.sessionAction(id: id, action: action),
+      deeplinkURL: DeeplinkURLBuilder.sessionAction(id: id, action: action, close: close),
       timeoutSeconds: timeout
     )
   }
