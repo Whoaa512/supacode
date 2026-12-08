@@ -97,39 +97,52 @@ ghostty_patch_files() {
   git -C "${ghostty_dir}" apply --numstat "$1" 2>/dev/null | awk '{ print $3 }'
 }
 
-# Reset just the files a patch touches back to the pinned SHA. Reads the file
+# Reset just the files a patch touches back to the pinned SHA. A file the patch
+# creates is absent at the pin, so it is deleted instead: a killed apply leaves it
+# untracked, and `checkout` would fail on it and block the retry. Reads the file
 # list line by line (bash 3.2 compatible) so a path with spaces stays intact.
 reset_ghostty_patch_files() {
   local f
-  local files=()
   while IFS= read -r f; do
-    [ -n "${f}" ] && files+=("${f}")
+    [ -n "${f}" ] || continue
+    if git -C "${ghostty_dir}" cat-file -e "HEAD:${f}" 2>/dev/null; then
+      git -C "${ghostty_dir}" checkout -- "${f}" 2>/dev/null || true
+    else
+      rm -f "${ghostty_dir}/${f}"
+    fi
   done < <(ghostty_patch_files "$1")
-  [ "${#files[@]}" -eq 0 ] || git -C "${ghostty_dir}" checkout -- "${files[@]}" 2>/dev/null || true
 }
 
-apply_ghostty_patches() {
-  [ -d "${ghostty_patches_dir}" ] || return 0
+# Returns non-zero on the first patch that is neither applied nor applicable.
+try_apply_ghostty_patches() {
   local patch
   for patch in "${ghostty_patches_dir}"/*.patch; do
     [ -e "${patch}" ] || continue
     if git -C "${ghostty_dir}" apply --reverse --check "${patch}" 2>/dev/null; then
       continue # already fully applied
     fi
-    if ! git -C "${ghostty_dir}" apply --check "${patch}" 2>/dev/null; then
-      # Neither pristine nor cleanly applied: most likely a prior build was killed
-      # (SIGKILL / power loss) mid-apply and left the patched files dirty. Reset
-      # just those files to the pinned SHA and retry before blaming an upstream bump.
-      reset_ghostty_patch_files "${patch}"
-      if ! git -C "${ghostty_dir}" apply --check "${patch}" 2>/dev/null; then
-        echo "error: ${patch} does not apply cleanly to ${ghostty_submodule_path}." >&2
-        echo "       The submodule may have been bumped (refresh the patch), or a" >&2
-        echo "       previous build left it dirty: git -C ${ghostty_submodule_path} checkout . && retry." >&2
-        exit 1
-      fi
-    fi
+    git -C "${ghostty_dir}" apply --check "${patch}" 2>/dev/null || { failed_patch="${patch}"; return 1; }
     git -C "${ghostty_dir}" apply "${patch}"
   done
+}
+
+apply_ghostty_patches() {
+  [ -d "${ghostty_patches_dir}" ] || return 0
+  failed_patch=
+  try_apply_ghostty_patches && return 0
+  # Most likely a prior build was killed mid-apply and left patched files dirty.
+  # Reset every patch's files, not just the failing one's: patches stack on shared
+  # files (ghostty.h), so resetting one file drops an earlier patch's hunks too.
+  # Then reapply the whole stack once before blaming an upstream bump.
+  local patch
+  for patch in "${ghostty_patches_dir}"/*.patch; do
+    [ -e "${patch}" ] && reset_ghostty_patch_files "${patch}"
+  done
+  try_apply_ghostty_patches && return 0
+  echo "error: ${failed_patch} does not apply cleanly to ${ghostty_submodule_path}." >&2
+  echo "       The submodule may have been bumped (refresh the patch), or a" >&2
+  echo "       previous build left it dirty: git -C ${ghostty_submodule_path} checkout . && retry." >&2
+  exit 1
 }
 
 revert_ghostty_patches() {
